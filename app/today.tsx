@@ -1,16 +1,16 @@
 'use client';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { CONNECTION, DAILY_TARGET, DueList, OPEN_PROFILE, ProfileLine, daysFromToday, nextStep, profiles, sendTypes, sentToday, type StageDetails } from './stages';
+import { CONNECTION, DAILY_TARGET, DueList, OPEN_PROFILE, ProfileLine, daysFromToday, isFollowUp, isReply, nextStep, profiles, sendTypes, sentToday, type StageDetails } from './stages';
 
 type TodayRecord = StageDetails & { id: number; name: string; title: string; status: string };
 
 const usd = (n: number) => '$' + n.toLocaleString('en-US');
 const card = 'rounded-2xl border border-line bg-white p-5 shadow-sm';
 
-export default function TodayView({ records, pipelineValue, openDeals, cashThisMonth, cashTotal, onGo, onMove }: { records: TodayRecord[]; pipelineValue: number; openDeals: number; cashThisMonth: number; cashTotal: number; onGo: (page: string) => void; onMove: <T extends TodayRecord>(record: T, status: string) => void }) {
+export default function TodayView({ records, pipelineValue, openDeals, cashThisMonth, cashTotal, onGo, onMove }: { records: TodayRecord[]; pipelineValue: number; openDeals: number; cashThisMonth: number; cashTotal: number; onGo: (page: string) => void; onMove: (record: TodayRecord, status: string, extra?: StageDetails) => void }) {
   const today = daysFromToday(0);
-  const replies = records.filter(r => ['Responded', 'Positive reply', 'In conversation'].includes(r.status));
-  const followUps = records.filter(r => r.status !== 'Accepted' && nextStep(r));
+  const replies = records.filter(r => isReply(r.status) && nextStep(r)!.due <= today);
+  const followUps = records.filter(isFollowUp);
   const overdue = followUps.filter(r => nextStep(r)!.due < today);
   const dueToday = followUps.filter(r => nextStep(r)!.due === today);
   const calls = records.filter(r => r.status === 'Call booked');

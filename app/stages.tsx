@@ -83,6 +83,11 @@ export const listedUnder = (status: string) => Object.entries(pageStatuses).find
 
 export const FOLLOW_UP_GAP = 2; // days after each message
 
+export const isReply = (status: string) => ['In conversation', 'Responded', 'Positive reply'].includes(status);
+
+/** A follow-up to an accepted connection, as opposed to a first message or a reply. */
+export const isFollowUp = (r: StageDetails & { status: string }) => r.status !== 'Accepted' && !isReply(r.status) && !!nextStep(r);
+
 /** The message each status is waiting for. A status names the last message sent. */
 const nextMessage: Record<string, { label: string; done: string; to: string }> = {
   Accepted: { label: 'Send first message', done: 'Message sent', to: 'Initial DM sent' },
@@ -94,8 +99,12 @@ const nextMessage: Record<string, { label: string; done: string; to: string }> =
 
 /** What to do next for someone and by when. Falls back to the date sent, so nobody drops off for lack of a date. */
 export function nextStep(r: StageDetails & { status: string }) {
+  // Anyone who replied is waiting on you. A due date means you have answered and are checking back.
+  if (isReply(r.status)) return { label: r.due ? 'Check on the conversation' : 'Reply to them', done: 'Reply sent', to: r.status, due: r.due || daysFromToday(0) };
   const step = nextMessage[r.status];
   if (!step) return null;
+  // Open profile people get no follow-ups until they reply.
+  if (r.outreachType === OPEN_PROFILE && r.status !== 'Accepted') return null;
   let due = r.due;
   if (!due && r.status !== 'Accepted' && r.sentOn) {
     const date = new Date(r.sentOn + 'T00:00');
@@ -157,7 +166,7 @@ function buttons<T extends StageRecord>(page: StagePage, r: T, { onMove, onBook 
     return [replied];
   }
   if (page === 'Follow ups') return [sent(), replied];
-  if (page === 'Conversations') return [button('Book call', () => onBook(r))];
+  if (page === 'Conversations') return [button('Book call', () => onBook(r)), step && step.due <= daysFromToday(0) && button('Reply sent', () => onMove(r, r.status, { due: daysFromToday(FOLLOW_UP_GAP) }), secondary)];
   if (r.status === 'Call booked') return [button('Attended', () => onMove(r, 'Call attended')), button('No-show', () => onMove(r, 'No show'), secondary)];
   if (r.status === 'No show') return [button('Rebook', () => onBook(r))];
   return [button('Proposal sent', () => onMove(r, 'Proposal sent'))];
@@ -165,7 +174,7 @@ function buttons<T extends StageRecord>(page: StagePage, r: T, { onMove, onBook 
 
 export function StageTable<T extends StageRecord>({ page, records, ...actions }: { page: StagePage; records: T[] } & Actions<T>) {
   const { heading, cells } = columns[page];
-  const rows = records.filter(r => pageStatuses[page].includes(r.status));
+  const rows = records.filter(r => pageStatuses[page].includes(r.status) && (page !== 'Follow ups' || nextStep(r)));
   if (page === 'Follow ups') rows.sort((a, b) => (nextStep(a)?.due || '').localeCompare(nextStep(b)?.due || ''));
   return (
     <div className="rounded-2xl border border-line bg-white shadow-sm overflow-x-auto">
@@ -192,7 +201,7 @@ export function StageTable<T extends StageRecord>({ page, records, ...actions }:
 }
 
 /** The reminder list: everyone whose message is due today or overdue, oldest first. */
-export function DueList<T extends StageRecord>({ records, onMove }: { records: T[]; onMove: (record: T, status: string) => void }) {
+export function DueList<T extends StageRecord>({ records, onMove }: { records: T[]; onMove: (record: T, status: string, extra?: StageDetails) => void }) {
   const today = daysFromToday(0);
   const rows = records.flatMap(record => {
     const step = nextStep(record);
@@ -212,8 +221,8 @@ export function DueList<T extends StageRecord>({ records, onMove }: { records: T
               <div className="w-44 text-sm">{step.label}<div className="text-xs text-slate-500">{record.profile || ''}</div></div>
               <div className={`w-28 text-xs font-semibold ${step.due < today ? 'text-coral' : 'text-moss'}`}>{dueText(step.due)}</div>
               <div className="flex gap-2">
-                <button onClick={() => onMove(record, step.to)} className={primary}>{step.done}</button>
-                <button onClick={() => onMove(record, 'In conversation')} className={secondary}>Replied</button>
+                <button onClick={() => onMove(record, step.to, isReply(record.status) ? { due: daysFromToday(FOLLOW_UP_GAP) } : undefined)} className={primary}>{step.done}</button>
+                {!isReply(record.status) && <button onClick={() => onMove(record, 'In conversation')} className={secondary}>Replied</button>}
               </div>
             </div>
           ))}
