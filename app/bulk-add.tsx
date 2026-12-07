@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { CONNECTION, OPEN_PROFILE, daysFromToday, profilePath, profiles } from './stages';
 
-export type BulkEntry = { people: { name: string; linkedinUrl: string }[]; unreadable: number; outreachType: string; profile: string; sentOn: string };
+export type BulkEntry = { people: { name: string; linkedinUrl: string; notes?: string }[]; unreadable: number; outreachType: string; profile: string; sentOn: string };
 
 const LINK = /(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[^\s,;|<>"']+/gi;
 
@@ -15,7 +15,9 @@ export function nameFromPath(path: string) {
   return words.map(w => w[0].toUpperCase() + w.slice(1)).join(' ') || slug;
 }
 
-/** One person per link. Text beside a single link on a line is taken as the name. */
+const trim = (text: string) => text.replace(/^[\s,;|:-]+|[\s,;|:-]+$/g, '');
+
+/** One person per link. On a line with a single link, text before it is the name and text after it a note. */
 export function readLinks(text: string) {
   const people: BulkEntry['people'] = [];
   let unreadable = 0;
@@ -23,10 +25,13 @@ export function readLinks(text: string) {
     if (!line.trim()) continue;
     const links = line.match(LINK);
     if (!links) { unreadable += 1; continue; }
-    const beside = links.length === 1 ? line.replace(links[0], '').replace(/^[\s,;|:-]+|[\s,;|:-]+$/g, '') : '';
+    const [before, after] = links.length === 1 ? line.split(links[0]).map(trim) : ['', ''];
+    // A copied link can end in "/" or "?utm=...", which is not part of any note.
+    const notes = after.replace(/^[/?#]\S*/, '');
     for (const link of links) {
       const linkedinUrl = profilePath(link);
-      people.push({ linkedinUrl, name: /\p{L}/u.test(beside) && beside.length <= 60 && !beside.includes('/') ? beside : nameFromPath(linkedinUrl) });
+      const name = /\p{L}/u.test(before) && before.length <= 60 && !before.includes('/') ? before : nameFromPath(linkedinUrl);
+      people.push({ linkedinUrl, name, ...(trim(notes) ? { notes: trim(notes).slice(0, 300) } : {}) });
     }
   }
   return { people, unreadable };
@@ -47,8 +52,8 @@ export default function BulkAdd({ onSave, onClose }: { onSave: (entry: BulkEntry
       }}>
         <h3 className="text-lg font-bold">Bulk add</h3>
         <label className="mt-4 block text-sm text-slate-600">
-          LinkedIn links, one per line
-          <textarea value={text} onChange={e => setText(e.target.value)} rows={10} required placeholder={'https://www.linkedin.com/in/first-person\nPriya Shah, https://www.linkedin.com/in/second-person'} className={input} />
+          One person per line: name, LinkedIn link, note. Name and note are optional.
+          <textarea value={text} onChange={e => setText(e.target.value)} rows={10} required placeholder={'https://www.linkedin.com/in/first-person\nPriya Shah, https://www.linkedin.com/in/second-person, Founder of a dental clinic'} className={input} />
         </label>
         <p className="mt-1 text-xs text-slate-500">{found.people.length} link{found.people.length === 1 ? '' : 's'} found{found.unreadable ? ` · ${found.unreadable} line(s) without a profile link` : ''}</p>
         <div className="grid grid-cols-3 gap-3 mt-4">

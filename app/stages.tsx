@@ -28,12 +28,13 @@ export const profilePath = (url = '') => url.trim().toLowerCase().replace(/^http
 
 export const urlField = (value?: string, required = false): Field => ({ name: 'linkedinUrl', label: 'LinkedIn URL', value, required, pattern: '\\s*([Hh][Tt][Tt][Pp][Ss]?://)?([A-Za-z]{2,3}\\.)?[Ll]inked[Ii]n\\.com/in/\\S+\\s*', hint: 'https://www.linkedin.com/in/name' });
 
-export function ProfileLine({ record }: { record: { linkedinUrl?: string; title?: string } }) {
+export function ProfileLine({ record }: { record: { linkedinUrl?: string; title?: string; notes?: string } }) {
   const path = profilePath(record.linkedinUrl);
   return (
     <div className="text-xs text-slate-500 mt-1 break-all">
       {path.startsWith('linkedin.com/') ? <a href={`https://www.${path}`} target="_blank" rel="noreferrer" className="text-moss underline">{path.replace('linkedin.com', '')}</a> : 'No LinkedIn URL'}
       {record.title && record.title !== '—' ? ` · ${record.title}` : ''}
+      {record.notes && <div className="mt-1 break-words text-slate-700">Note: {record.notes}</div>}
     </div>
   );
 }
@@ -159,7 +160,7 @@ export function StageTable<T extends StageRecord>({ page, records, ...actions }:
           <tbody>
             {rows.slice(0, limit).map(r => (
               <tr key={r.id} className="border-t border-line">
-                <td className="px-5 py-4"><div className="font-semibold">{r.name}</div><ProfileLine record={r} /></td>
+                <td className="px-5 py-4"><div className="font-semibold">{r.name}</div><ProfileLine record={page === 'Calls' ? { ...r, notes: undefined } : r} /></td>
                 <td className="px-5 py-4"><span className="rounded-full bg-[#edf5ef] text-moss px-2.5 py-1 text-xs font-semibold whitespace-nowrap">{r.status}</span></td>
                 {cells.map(([label, value]) => <td key={label} className="px-5 py-4 text-xs text-slate-600">{value(r)}</td>)}
                 <td className="px-5 py-4"><div className="flex flex-wrap gap-2">{page !== 'Conversations' && page !== 'Calls' && <Message record={r} templates={actions.templates} />}{buttons(page, r, actions)}<button onClick={() => actions.onEdit(r)} className={secondary}>Edit</button><button onClick={() => actions.onDelete(r)} className={`${secondary} text-coral`}>Delete</button></div></td>
