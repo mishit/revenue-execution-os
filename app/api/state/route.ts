@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { denyUnlessPrivate } from '@/lib/private-access';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { updateReminder } from '@/lib/telegram';
 
 // The whole workspace is one row. `version` stops one device silently overwriting another.
 const TABLE = 'workspace_state';
@@ -41,6 +42,8 @@ export async function PUT(request: Request) {
       : await table.update(row).eq('id', ID).eq('version', version).select('version');
     if (error && error.code !== '23505') return failure(error);
     if (!data?.length) return NextResponse.json({ ok: false, error: 'Changed elsewhere' }, { status: 409 });
+    // Keep the Telegram message in step with what is still due, without slowing the save.
+    after(() => updateReminder().catch(error => console.error('Telegram update failed', error)));
     return NextResponse.json({ ok: true, version: version + 1 });
   } catch (error) {
     return failure({ message: error instanceof Error ? error.message : 'Save failed' });
