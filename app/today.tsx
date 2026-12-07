@@ -1,18 +1,18 @@
 'use client';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { CONNECTION, OPEN_PROFILE, OPEN_PROFILE_TARGET, ProfileLine, daysFromToday, openSentToday, profiles, type StageDetails } from './stages';
+import { CONNECTION, DAILY_TARGET, DueList, OPEN_PROFILE, ProfileLine, daysFromToday, nextStep, profiles, sendTypes, sentToday, type StageDetails } from './stages';
 
 type TodayRecord = StageDetails & { id: number; name: string; title: string; status: string };
 
 const usd = (n: number) => '$' + n.toLocaleString('en-US');
 const card = 'rounded-2xl border border-line bg-white p-5 shadow-sm';
 
-export default function TodayView({ records, pipelineValue, openDeals, cashThisMonth, cashTotal, onGo }: { records: TodayRecord[]; pipelineValue: number; openDeals: number; cashThisMonth: number; cashTotal: number; onGo: (page: string) => void }) {
+export default function TodayView({ records, pipelineValue, openDeals, cashThisMonth, cashTotal, onGo, onMove }: { records: TodayRecord[]; pipelineValue: number; openDeals: number; cashThisMonth: number; cashTotal: number; onGo: (page: string) => void; onMove: <T extends TodayRecord>(record: T, status: string) => void }) {
   const today = daysFromToday(0);
   const replies = records.filter(r => ['Responded', 'Positive reply', 'In conversation'].includes(r.status));
-  const followUps = records.filter(r => r.status.startsWith('Follow-up'));
-  const overdue = followUps.filter(r => r.due && r.due < today);
-  const dueToday = followUps.filter(r => r.due === today);
+  const followUps = records.filter(r => r.status !== 'Accepted' && nextStep(r));
+  const overdue = followUps.filter(r => nextStep(r)!.due < today);
+  const dueToday = followUps.filter(r => nextStep(r)!.due === today);
   const calls = records.filter(r => r.status === 'Call booked');
   const callsToday = calls.filter(r => r.callAt?.startsWith(today));
   const accepted = records.filter(r => r.status === 'Accepted');
@@ -44,6 +44,7 @@ export default function TodayView({ records, pipelineValue, openDeals, cashThisM
 
   return (
     <>
+      <DueList records={records} onMove={onMove} />
       <div className="grid grid-cols-6 gap-3 mb-5">
         {figures.map(([label, value, note]) => (
           <div key={label} className="rounded-2xl border border-line bg-white p-4 shadow-sm">
@@ -63,16 +64,21 @@ export default function TodayView({ records, pipelineValue, openDeals, cashThisM
         </div>
         <div className={card}>
           <h2 className="font-bold text-lg">Today’s targets</h2>
-          <p className="text-xs text-slate-500 mt-1">Open profile messages, {OPEN_PROFILE_TARGET} a day per account</p>
-          {profiles.map(profile => {
-            const sent = openSentToday(records, profile);
-            return (
-              <div key={profile} className="mt-5">
-                <div className="flex justify-between text-sm"><span>{profile}</span><b>{sent} / {OPEN_PROFILE_TARGET}</b></div>
-                <div className="h-2 bg-[#edf0ea] rounded-full mt-2"><div className="h-full bg-moss rounded-full" style={{ width: `${Math.min(100, sent / OPEN_PROFILE_TARGET * 100)}%` }} /></div>
-              </div>
-            );
-          })}
+          <p className="text-xs text-slate-500 mt-1">{DAILY_TARGET} a day per account</p>
+          {sendTypes.map(([type, label]) => (
+            <div key={type} className="mt-5">
+              <div className="text-xs font-semibold uppercase tracking-wide text-moss">{label}</div>
+              {profiles.map(profile => {
+                const sent = sentToday(records, type, profile);
+                return (
+                  <div key={profile} className="mt-3">
+                    <div className="flex justify-between text-sm"><span>{profile}</span><b>{sent} / {DAILY_TARGET}</b></div>
+                    <div className="h-2 bg-[#edf0ea] rounded-full mt-2"><div className="h-full bg-moss rounded-full" style={{ width: `${Math.min(100, sent / DAILY_TARGET * 100)}%` }} /></div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </div>
 

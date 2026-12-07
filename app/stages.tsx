@@ -11,7 +11,7 @@ export const allStatuses = ['Connection Request Sent', 'Accepted', 'Initial DM s
 
 export const pageStatuses: Record<StagePage, string[]> = {
   Outreach: ['Connection Request Sent', 'Accepted', 'Initial DM sent'],
-  'Follow ups': ['Follow-up 1', 'Follow-up 2', 'Follow-up 3'],
+  'Follow ups': ['Initial DM sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3'],
   Conversations: ['In conversation', 'Responded', 'Positive reply'],
   Calls: ['Call booked', 'Call attended', 'No show'],
 };
@@ -28,16 +28,18 @@ export function statusLabel(status: string) {
   return words[0].toUpperCase() + words.slice(1);
 }
 
+const dateText = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
 export function daysFromToday(days: number) {
   const date = new Date();
   date.setDate(date.getDate() + days);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return dateText(date);
 }
 
 export const CONNECTION = 'Connection request';
 export const OPEN_PROFILE = 'Open profile message';
-export const OPEN_PROFILE_TARGET = 50; // per LinkedIn profile, per day
+export const DAILY_TARGET = 50; // per LinkedIn account, per day, for each kind of send
+export const sendTypes = [[OPEN_PROFILE, 'Open profile'], [CONNECTION, 'Connection requests']];
 export const profiles = ['Personal LinkedIn', 'Mummy LinkedIn'];
 
 /** One form of each profile address, so the same person is recognised however the link was pasted. */
@@ -56,30 +58,60 @@ export function ProfileLine({ record }: { record: { linkedinUrl?: string; title:
 }
 
 export function SendCounts({ records }: { records: StageDetails[] }) {
-  const requests = records.filter(r => (r.outreachType || CONNECTION) === CONNECTION && r.sentOn === daysFromToday(0));
-  const cards = [
-    ...profiles.map(p => ({ label: `Open profile today · ${p}`, value: `${openSentToday(records, p)} / ${OPEN_PROFILE_TARGET}`, note: `${Math.max(0, OPEN_PROFILE_TARGET - openSentToday(records, p))} left today` })),
-    { label: 'Connection requests today', value: String(requests.length), note: profiles.map(p => `${p.replace(' LinkedIn', '')}: ${requests.filter(r => r.profile === p).length}`).join(' · ') },
-  ];
   return (
-    <div className="grid grid-cols-3 gap-4 mb-4">
-      {cards.map(card => (
-        <div key={card.label} className="rounded-2xl border border-line bg-white p-5 shadow-sm">
-          <div className="text-sm text-slate-500">{card.label}</div>
-          <div className="text-3xl font-bold mt-2">{card.value}</div>
-          <div className="text-xs text-slate-500 mt-2">{card.note}</div>
-        </div>
-      ))}
+    <div className="grid grid-cols-4 gap-4 mb-4">
+      {sendTypes.flatMap(([type, label]) => profiles.map(profile => {
+        const sent = sentToday(records, type, profile);
+        return (
+          <div key={type + profile} className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+            <div className="text-sm text-slate-500">{label} today · {profile}</div>
+            <div className="text-3xl font-bold mt-2">{sent} / {DAILY_TARGET}</div>
+            <div className="text-xs text-slate-500 mt-2">{Math.max(0, DAILY_TARGET - sent)} left today</div>
+          </div>
+        );
+      }))}
     </div>
   );
 }
 
 export const startingStatus: Record<string, string> = { [CONNECTION]: 'Connection Request Sent', [OPEN_PROFILE]: 'Initial DM sent' };
 
-export const openSentToday = (records: StageDetails[], profile: string) => records.filter(r => r.outreachType === OPEN_PROFILE && r.profile === profile && r.sentOn === daysFromToday(0)).length;
+export const sentToday = (records: StageDetails[], type: string, profile: string) => records.filter(r => (r.outreachType || CONNECTION) === type && r.profile === profile && r.sentOn === daysFromToday(0)).length;
 
 /** Which list a status shows up in, for the message after saving. */
 export const listedUnder = (status: string) => Object.entries(pageStatuses).find(([, list]) => list.includes(status))?.[0] || 'Prospects';
+
+export const FOLLOW_UP_GAP = 2; // days after each message
+
+/** The message each status is waiting for. A status names the last message sent. */
+const nextMessage: Record<string, { label: string; done: string; to: string }> = {
+  Accepted: { label: 'Send first message', done: 'Message sent', to: 'Initial DM sent' },
+  'Initial DM sent': { label: 'Follow-up 1', done: 'Follow-up 1 sent', to: 'Follow-up 1' },
+  'Follow-up 1': { label: 'Follow-up 2', done: 'Follow-up 2 sent', to: 'Follow-up 2' },
+  'Follow-up 2': { label: 'Follow-up 3', done: 'Follow-up 3 sent', to: 'Follow-up 3' },
+  'Follow-up 3': { label: 'No reply after 3 follow-ups', done: 'Close', to: 'Not now' },
+};
+
+/** What to do next for someone and by when. Falls back to the date sent, so nobody drops off for lack of a date. */
+export function nextStep(r: StageDetails & { status: string }) {
+  const step = nextMessage[r.status];
+  if (!step) return null;
+  let due = r.due;
+  if (!due && r.status !== 'Accepted' && r.sentOn) {
+    const date = new Date(r.sentOn + 'T00:00');
+    date.setDate(date.getDate() + FOLLOW_UP_GAP);
+    due = dateText(date);
+  }
+  return { ...step, due: due || daysFromToday(0) };
+}
+
+/** Fields to set when someone enters a status: when the next message falls due. */
+export const dueFor = (status: string): StageDetails => ({ due: status === 'Accepted' ? daysFromToday(0) : nextMessage[status] ? daysFromToday(FOLLOW_UP_GAP) : '' });
+
+export const dueText = (due: string) => {
+  const late = Math.round((Date.parse(daysFromToday(0)) - Date.parse(due)) / 86400000);
+  return late > 0 ? `${late} day${late > 1 ? 's' : ''} overdue` : late === 0 ? 'Today' : showDate(due);
+};
 
 export function detailFields(page: StagePage, r: StageDetails = {}): Field[] {
   if (page === 'Outreach') return [
@@ -103,7 +135,7 @@ const showDate = (value?: string) => value ? new Date(value.includes('T') ? valu
 
 const columns: Record<StagePage, { heading: string; cells: [string, (r: StageRecord) => string][] }> = {
   Outreach: { heading: 'Sent, awaiting next step', cells: [['Type', r => r.outreachType || CONNECTION], ['Sent from', r => r.profile || 'Not set'], ['Date sent', r => showDate(r.sentOn)], ['Next action', r => r.next || '—']] },
-  'Follow ups': { heading: 'Follow-ups due', cells: [['Follow-up', r => r.status.replace('Follow-up ', '#') + ' of 3'], ['Due date', r => showDate(r.due)]] },
+  'Follow ups': { heading: 'Waiting for a follow-up', cells: [['Next step', r => nextStep(r)?.label || '—'], ['Due', r => dueText(nextStep(r)?.due || '')], ['Sent from', r => r.profile || 'Not set']] },
   Conversations: { heading: 'Open conversations', cells: [['Last message', r => r.lastMessage || '—'], ['Next step', r => r.next || '—']] },
   Calls: { heading: 'Calls', cells: [['Date and time', r => showDate(r.callAt)], ['Prep notes', r => r.notes || '—']] },
 };
@@ -116,17 +148,15 @@ const secondary = 'rounded-lg border border-line px-3 py-2 text-xs font-semibold
 function buttons<T extends StageRecord>(page: StagePage, r: T, { onMove, onBook }: Actions<T>) {
   const button = (label: string, onClick: () => void, className = primary) => <button key={label} onClick={onClick} className={className}>{label}</button>;
   const replied = button('Replied', () => onMove(r, 'In conversation'), secondary);
-  const followUp = (status: string) => onMove(r, status, { due: daysFromToday(3) });
+  const step = nextStep(r);
+  const sent = () => step && button(step.done, () => onMove(r, step.to));
 
   if (page === 'Outreach') {
     if (r.status === 'Connection Request Sent') return [button('Mark accepted', () => onMove(r, 'Accepted', { next: 'Send initial DM' }))];
     if (r.status === 'Accepted') return [button('Mark DM sent', () => onMove(r, 'Initial DM sent', { next: 'Wait for reply' })), replied];
-    return [button('Start follow-ups', () => followUp('Follow-up 1')), replied];
+    return [replied];
   }
-  if (page === 'Follow ups') {
-    const next = r.status === 'Follow-up 1' ? 'Follow-up 2' : r.status === 'Follow-up 2' ? 'Follow-up 3' : null;
-    return [button('Mark followed up', () => next ? followUp(next) : onMove(r, 'Not now')), replied];
-  }
+  if (page === 'Follow ups') return [sent(), replied];
   if (page === 'Conversations') return [button('Book call', () => onBook(r))];
   if (r.status === 'Call booked') return [button('Attended', () => onMove(r, 'Call attended')), button('No-show', () => onMove(r, 'No show'), secondary)];
   if (r.status === 'No show') return [button('Rebook', () => onBook(r))];
@@ -136,6 +166,7 @@ function buttons<T extends StageRecord>(page: StagePage, r: T, { onMove, onBook 
 export function StageTable<T extends StageRecord>({ page, records, ...actions }: { page: StagePage; records: T[] } & Actions<T>) {
   const { heading, cells } = columns[page];
   const rows = records.filter(r => pageStatuses[page].includes(r.status));
+  if (page === 'Follow ups') rows.sort((a, b) => (nextStep(a)?.due || '').localeCompare(nextStep(b)?.due || ''));
   return (
     <div className="rounded-2xl border border-line bg-white shadow-sm overflow-x-auto">
       <div className="px-5 py-4 border-b border-line font-semibold">{heading} ({rows.length})</div>
@@ -156,6 +187,38 @@ export function StageTable<T extends StageRecord>({ page, records, ...actions }:
           </tbody>
         </table>
       ) : <div className="p-8 text-center text-sm text-slate-500">Nothing here right now.</div>}
+    </div>
+  );
+}
+
+/** The reminder list: everyone whose message is due today or overdue, oldest first. */
+export function DueList<T extends StageRecord>({ records, onMove }: { records: T[]; onMove: (record: T, status: string) => void }) {
+  const today = daysFromToday(0);
+  const rows = records.flatMap(record => {
+    const step = nextStep(record);
+    return step && step.due <= today ? [{ record, step }] : [];
+  }).sort((a, b) => a.step.due.localeCompare(b.step.due));
+  return (
+    <div className={`rounded-2xl border bg-white shadow-sm mb-5 ${rows.length ? 'border-coral' : 'border-line'}`}>
+      <div className="px-5 py-4 border-b border-line">
+        <h2 className="font-bold text-lg">{rows.length ? `${rows.length} to message today` : 'No follow-ups due'}</h2>
+        <p className="text-xs text-slate-500 mt-1">{rows.length ? 'Clear these before sending anything new.' : 'People appear here when their next message is due.'}</p>
+      </div>
+      {rows.length > 0 && (
+        <div className="max-h-96 overflow-y-auto">
+          {rows.map(({ record, step }) => (
+            <div key={record.id} className="flex flex-wrap items-center gap-4 border-t border-line px-5 py-3">
+              <div className="flex-1 min-w-48"><div className="font-semibold text-sm">{record.name}</div><ProfileLine record={record} /></div>
+              <div className="w-44 text-sm">{step.label}<div className="text-xs text-slate-500">{record.profile || ''}</div></div>
+              <div className={`w-28 text-xs font-semibold ${step.due < today ? 'text-coral' : 'text-moss'}`}>{dueText(step.due)}</div>
+              <div className="flex gap-2">
+                <button onClick={() => onMove(record, step.to)} className={primary}>{step.done}</button>
+                <button onClick={() => onMove(record, 'In conversation')} className={secondary}>Replied</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
