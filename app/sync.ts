@@ -1,107 +1,116 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { fromItems, toItems, type Item, type Items, type Workspace } from './items';
 
-const DATA = 'revenue_os_added';
-const META = 'revenue_os_sync';
 const TOKEN = 'private_access_token';
-
-type Data = {
-  prospects: { id: number }[];
-  campaigns: { name: string }[];
-  money: { id: number }[];
-  edits: Record<string, object>;
-  hidden: number[];
-  templates: Record<string, string>;
-};
+// Where the earlier version kept everything; read once and then removed.
+const OLD_DATA = 'revenue_os_added';
+const OLD_META = 'revenue_os_sync';
+const BATCH = 500;
 
 /** local: no database. setup: database table missing. offline: changes wait in this browser. */
 export type SyncMode = 'checking' | 'local' | 'locked' | 'setup' | 'saving' | 'synced' | 'offline';
 
-/** Combines two copies when both changed. Deleted ids stay deleted; this browser wins on the same field. */
-function merge<T extends Data>(remote: T, local: T): T {
-  const hidden = [...new Set([...remote.hidden, ...local.hidden])];
-  const union = <I,>(mine: I[], theirs: I[], key: (item: I) => unknown) => [...mine, ...theirs.filter(t => !mine.some(m => key(m) === key(t)))];
-  const edits: Record<string, object> = { ...remote.edits };
-  for (const [id, change] of Object.entries(local.edits)) edits[id] = { ...edits[id], ...change };
-  return {
-    ...remote,
-    ...local,
-    prospects: union(local.prospects, remote.prospects, p => p.id).filter(p => !hidden.includes(p.id)),
-    money: union(local.money, remote.money, m => m.id).filter(m => !hidden.includes(m.id)),
-    campaigns: union(remote.campaigns, local.campaigns, c => c.name),
-    edits,
-    hidden,
-    templates: { ...remote.templates, ...local.templates },
-  };
+/** items: this browser's copy. pending: not yet saved online (null means deleted). cursor: read up to here. */
+type Saved = { items: Items; pending: Record<string, Item | null>; cursor: string | null };
+
+// IndexedDB holds far more than localStorage.
+function database<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('revenue_os', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const transaction = open.result.transaction('kv', mode);
+      const request = run(transaction.objectStore('kv'));
+      transaction.oncomplete = () => { open.result.close(); resolve(request.result as T); };
+      transaction.onerror = transaction.onabort = () => { open.result.close(); reject(transaction.error); };
+    };
+  });
 }
 
-export function useStore<T extends Data>(empty: T) {
+export function useStore<T extends Workspace>(empty: T) {
   const [data, setData] = useState<T>(empty);
   const [mode, setMode] = useState<SyncMode>('checking');
-  const current = useRef<T>(empty);
-  const meta = useRef({ version: 0, dirty: false });
-  const changes = useRef(0);
+  const saved = useRef<Saved>({ items: {}, pending: {}, cursor: null });
   const running = useRef<Promise<void> | null>(null);
 
-  const persist = () => {
-    try {
-      localStorage.setItem(DATA, JSON.stringify(current.current));
-      localStorage.setItem(META, JSON.stringify(meta.current));
-      return true;
-    } catch { return false; }
-  };
+  const show = () => setData(fromItems(saved.current.items, empty));
+  const persist = () => database('readwrite', store => store.put(saved.current, 'state')).catch(() => setMode('offline'));
 
-  const apply = (next: T) => {
-    current.current = next;
-    setData(next);
-    return persist();
-  };
+  const call = (query = '', init?: RequestInit) => fetch(`/api/state${query}`, { ...init, cache: 'no-store', headers: { 'content-type': 'application/json', 'x-private-access-token': localStorage.getItem(TOKEN) || '' } });
 
-  const call = (init?: RequestInit) => fetch('/api/state', { ...init, cache: 'no-store', headers: { 'content-type': 'application/json', 'x-private-access-token': localStorage.getItem(TOKEN) || '' } });
-
+  /** Reads what changed online, then sends what changed here. */
   const run = async () => {
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const response = await call();
+    let offset = 0;
+    let cursor: string | null = null;
+    let changed = false;
+    for (let more = true; more;) {
+      const response = await call(`?offset=${offset}${saved.current.cursor ? `&since=${encodeURIComponent(saved.current.cursor)}` : ''}`);
       if (response.status === 401) return setMode('locked');
       const body = await response.json();
       if (body.configured === false) return setMode('local');
       if (body.setup) return setMode('setup');
-      if (!response.ok) break;
-      const remote: T | null = body.data ? { ...empty, ...body.data } : null;
-      if (meta.current.dirty) {
-        if (remote && body.version !== meta.current.version) apply(merge(remote, current.current));
-        const sent = changes.current;
-        setMode('saving');
-        const saved = await call({ method: 'PUT', body: JSON.stringify({ data: current.current, version: body.version }) });
-        if (saved.status === 409) continue;
-        if (!saved.ok) break;
-        meta.current = { version: body.version + 1, dirty: changes.current !== sent };
-        persist();
-        if (meta.current.dirty) continue;
-      } else if (remote) {
-        meta.current = { version: body.version, dirty: false };
-        apply(remote);
+      if (!response.ok) return setMode('offline');
+      for (const [key, value] of body.items as [string, Item | null][]) {
+        // A change still waiting to be sent from here wins.
+        if (key in saved.current.pending || JSON.stringify(saved.current.items[key] ?? null) === JSON.stringify(value)) continue;
+        if (value) saved.current.items[key] = value;
+        else delete saved.current.items[key];
+        changed = true;
       }
-      return setMode('synced');
+      offset += body.items.length;
+      cursor ??= body.cursor;
+      more = body.more;
     }
-    setMode('offline');
+    saved.current.cursor = cursor;
+    if (changed) show();
+
+    for (let batch = Object.entries(saved.current.pending).slice(0, BATCH); batch.length; batch = Object.entries(saved.current.pending).slice(0, BATCH)) {
+      setMode('saving');
+      const response = await call('', { method: 'PUT', body: JSON.stringify({ changes: batch }) });
+      if (response.status === 401) return setMode('locked');
+      if (!response.ok) return setMode('offline');
+      // Anything changed again while sending stays pending.
+      for (const [key, value] of batch) if (saved.current.pending[key] === value) delete saved.current.pending[key];
+    }
+    await persist();
+    setMode('synced');
   };
 
-  const sync = () => running.current ??= run().catch(() => setMode('offline')).finally(() => { running.current = null; });
+  const sync = (): Promise<void> => running.current ??= run().catch(() => setMode('offline')).finally(() => {
+    running.current = null;
+  });
+
+  const load = async () => {
+    try {
+      const stored = await database<Saved | undefined>('readonly', store => store.get('state'));
+      if (stored) saved.current = stored;
+      else {
+        const old = localStorage.getItem(OLD_DATA);
+        const meta = JSON.parse(localStorage.getItem(OLD_META) || 'null') as { dirty?: boolean } | null;
+        // Only entries that never reached the database need carrying over.
+        if (old && (!meta || meta.dirty)) {
+          const items = toItems(JSON.parse(old));
+          saved.current = { items, pending: { ...items }, cursor: null };
+        }
+        await database('readwrite', store => store.put(saved.current, 'state'));
+      }
+      localStorage.removeItem(OLD_DATA);
+      localStorage.removeItem(OLD_META);
+    } catch { /* unreadable browser storage: start from the database */ }
+    show();
+    // Show this browser's copy straight away while checking for newer changes.
+    if (saved.current.cursor && localStorage.getItem(TOKEN)) setMode('synced');
+    await sync();
+  };
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(DATA);
-      const state = localStorage.getItem(META);
-      // Read the sync marker before apply() rewrites it. Entries that were never synced still need uploading.
-      meta.current = state ? JSON.parse(state) : { version: 0, dirty: !!saved };
-      if (saved) apply({ ...empty, ...JSON.parse(saved) });
-    } catch { /* unreadable browser data: start from the server */ }
-    sync();
-    const again = () => sync();
+    load();
+    const again = () => { sync(); };
     window.addEventListener('focus', again);
     window.addEventListener('online', again);
-    const timer = setInterval(() => { if (meta.current.dirty) sync(); }, 30000);
+    const timer = setInterval(() => { if (Object.keys(saved.current.pending).length) sync(); }, 30000);
     return () => {
       window.removeEventListener('focus', again);
       window.removeEventListener('online', again);
@@ -110,11 +119,21 @@ export function useStore<T extends Data>(empty: T) {
   }, []);
 
   const store = (next: T) => {
-    changes.current += 1;
-    meta.current = { ...meta.current, dirty: true };
-    const ok = apply(next);
-    sync();
-    return ok;
+    // Compare with what was on screen, so entries still arriving are not mistaken for deletions.
+    const before = toItems(data);
+    const after = toItems(next);
+    for (const [key, value] of Object.entries(after)) {
+      if (before[key] !== value && JSON.stringify(before[key]) !== JSON.stringify(value)) saved.current.items[key] = saved.current.pending[key] = value;
+    }
+    for (const key of Object.keys(before)) if (!(key in after)) {
+      delete saved.current.items[key];
+      saved.current.pending[key] = null;
+    }
+    show();
+    persist();
+    // A save already under way may have passed this change by, so check again after it.
+    sync().then(() => { if (Object.keys(saved.current.pending).length) setTimeout(sync, 1000); });
+    return true;
   };
 
   /** Trades the password for a session. Returns what went wrong, or nothing. */

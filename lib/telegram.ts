@@ -1,12 +1,13 @@
 import { nextStep, statusLabel, type StageDetails } from '@/app/reminders';
+import { PAGE, TABLE, splitOldRow } from '@/lib/item-store';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 
 // The bot token and chat live in their own row, which the browser is never sent.
 type Config = { token: string; chatId: number; name: string; messageId?: number; text?: string };
 type Person = StageDetails & { id: number; name: string; status: string };
-type Workspace = { prospects?: Person[]; edits?: Record<string, Partial<Person>>; hidden?: number[] };
 
-const TABLE = 'workspace_state';
+// Only these can be waiting for a message, so the rest are not read.
+const WAITING = ['Accepted', 'Initial DM sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Responded', 'Positive reply', 'In conversation'];
 const API = process.env.TELEGRAM_API_BASE || 'https://api.telegram.org';
 const APP_URL = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || 'revenue-execution-os.vercel.app'}`;
 const SHOWN = 20;
@@ -31,6 +32,17 @@ async function saveConfig(config: Config) {
 
 export const getConfig = () => read<Config>('telegram');
 
+async function waitingPeople() {
+  await splitOldRow();
+  const people: Person[] = [];
+  for (let offset = 0; ; offset += PAGE) {
+    const { data, error } = await getSupabaseServerClient().from(TABLE).select('data').like('id', 'item:p:%').in('data->>status', WAITING).order('id').range(offset, offset + PAGE - 1);
+    if (error) throw new Error(error.message);
+    people.push(...data.map(row => row.data as Person));
+    if (data.length < PAGE) return people;
+  }
+}
+
 export async function disconnect() {
   const { error } = await getSupabaseServerClient().from(TABLE).delete().eq('id', 'telegram');
   if (error) throw new Error(error.message);
@@ -50,12 +62,10 @@ export async function connect(token: string) {
   return name;
 }
 
-export function reminderText(workspace: Workspace | null, now = new Date()) {
+export function reminderText(people: Person[], now = new Date()) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
-  const due = (workspace?.prospects ?? [])
-    .filter(p => !workspace?.hidden?.includes(p.id))
-    .flatMap(p => {
-      const person = { ...p, ...workspace?.edits?.[p.id] };
+  const due = people
+    .flatMap(person => {
       const step = nextStep({ ...person, status: statusLabel(person.status) }, today);
       return step && step.due <= today ? [{ person, step }] : [];
     })
@@ -73,7 +83,9 @@ export function reminderText(workspace: Workspace | null, now = new Date()) {
 export async function updateReminder(fresh = false) {
   const config = await getConfig();
   if (!config) return { connected: false };
-  const text = reminderText(await read<Workspace>('main'));
+  // Between morning runs there is only something to do if a message is showing.
+  if (!fresh && !config.messageId) return { connected: true, sent: false };
+  const text = reminderText(await waitingPeople());
   const { token, chatId, messageId } = config;
   const remove = () => telegram(token, 'deleteMessage', { chat_id: chatId, message_id: messageId }).catch(() => undefined);
 
@@ -84,7 +96,7 @@ export async function updateReminder(fresh = false) {
     return { connected: true, sent: !!sent };
   }
 
-  if (!messageId || text === config.text) return { connected: true, sent: false };
+  if (text === config.text) return { connected: true, sent: false };
   if (text) await telegram(token, 'editMessageText', { chat_id: chatId, message_id: messageId, text, disable_web_page_preview: true });
   else await remove();
   await saveConfig({ ...config, messageId: text ? messageId : undefined, text: text ?? undefined });
