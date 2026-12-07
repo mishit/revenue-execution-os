@@ -27,12 +27,13 @@ export default function TelegramCard({ onMessage }: { onMessage: (message: strin
   return (
     <div className="rounded-2xl border border-line bg-white p-5 shadow-sm max-w-xl">
       <h3 className="font-bold">Telegram reminder</h3>
-      <p className="text-sm text-slate-500 mt-2">One message each morning, around 9 am, listing who to message. It updates as you work and is deleted when nothing is left.</p>
+      <p className="text-sm text-slate-500 mt-2">Around 9 am: who to message today. Around 7 pm: what is still to send for your targets. Both update as you work and disappear when done. On Sunday evening: your week and a backup file.</p>
       {name ? (
         <>
           <p className="text-sm text-moss font-semibold mt-4">Connected to {name}</p>
-          <div className="mt-4 flex gap-3">
+          <div className="mt-4 flex flex-wrap gap-3">
             <button disabled={busy} className="rounded-lg bg-moss text-white px-3 py-2 text-sm font-semibold" onClick={() => run(async () => { const r = await call({ action: 'send' }); onMessage(r.sent ? 'Reminder sent to Telegram.' : 'Nothing is due, so no message was sent.'); })}>Send reminder now</button>
+            <button disabled={busy} className={button} onClick={() => run(async () => { await call({ action: 'weekly' }); onMessage('Weekly summary and backup sent to Telegram.'); })}>Send weekly summary and backup</button>
             <button disabled={busy} className={button} onClick={() => run(async () => { await call({ action: 'disconnect' }); setName(null); })}>Disconnect</button>
           </div>
         </>

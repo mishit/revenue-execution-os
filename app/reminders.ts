@@ -20,9 +20,21 @@ export function daysFromToday(days: number) {
   return dateText(date);
 }
 
+export function addDays(day: string, days: number) {
+  const date = new Date(day + 'T00:00');
+  date.setDate(date.getDate() + days);
+  return dateText(date);
+}
+
 export const CONNECTION = 'Connection request';
 export const OPEN_PROFILE = 'Open profile message';
 export const FOLLOW_UP_GAP = 2; // days after each message
+export const profiles = ['Personal LinkedIn', 'Mummy LinkedIn'];
+export const DAILY_TARGET = 50; // per LinkedIn account, per day, for each kind of send
+export const MONTHLY_TARGET = 3000; // USD collected
+export const STALE_DAYS = 21; // an unaccepted request this old should be withdrawn
+
+export const isStale = (r: StageDetails & { status: string }, today = daysFromToday(0)) => r.status === 'Connection Request Sent' && !!r.sentOn && r.sentOn <= addDays(today, -STALE_DAYS);
 
 export const isReply = (status: string) => ['In conversation', 'Responded', 'Positive reply'].includes(status);
 
@@ -47,11 +59,7 @@ export function nextStep(r: StageDetails & { status: string }, today = daysFromT
   // Open profile people get no follow-ups until they reply.
   if (r.outreachType === OPEN_PROFILE && r.status !== 'Accepted') return null;
   let due = r.due;
-  if (!due && r.status !== 'Accepted' && r.sentOn) {
-    const date = new Date(r.sentOn + 'T00:00');
-    date.setDate(date.getDate() + FOLLOW_UP_GAP);
-    due = dateText(date);
-  }
+  if (!due && r.status !== 'Accepted' && r.sentOn) due = addDays(r.sentOn, FOLLOW_UP_GAP);
   return { ...step, due: due || today };
 }
 

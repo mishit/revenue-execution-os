@@ -1,16 +1,16 @@
 'use client';
 import { useState } from 'react';
 import type { Field } from './add-form';
-import { CONNECTION, FOLLOW_UP_GAP, OPEN_PROFILE, daysFromToday, dueFor, isFollowUp, isReply, nextStep, statusLabel, type StageDetails } from './reminders';
+import { CONNECTION, DAILY_TARGET, FOLLOW_UP_GAP, MONTHLY_TARGET, OPEN_PROFILE, STALE_DAYS, daysFromToday, dueFor, isFollowUp, isReply, isStale, nextStep, profiles, statusLabel, type StageDetails } from './reminders';
 
-export { CONNECTION, FOLLOW_UP_GAP, OPEN_PROFILE, daysFromToday, dueFor, isFollowUp, isReply, nextStep, statusLabel };
+export { CONNECTION, DAILY_TARGET, MONTHLY_TARGET, STALE_DAYS, isStale, profiles, FOLLOW_UP_GAP, OPEN_PROFILE, daysFromToday, dueFor, isFollowUp, isReply, nextStep, statusLabel };
 export type { StageDetails };
 
 export type StagePage = 'Outreach' | 'Follow ups' | 'Conversations' | 'Calls';
 
 type StageRecord = StageDetails & { id: number; name: string; title?: string; status: string };
 
-export const allStatuses = ['Connection Request Sent', 'Accepted', 'Initial DM sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Responded', 'Positive reply', 'In conversation', 'Call booked', 'Call attended', 'No show', 'Proposal sent', 'Closed deal', 'Declined service', 'Not now'];
+export const allStatuses = ['Connection Request Sent', 'Accepted', 'Initial DM sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Responded', 'Positive reply', 'In conversation', 'Call booked', 'Call attended', 'No show', 'Proposal sent', 'Closed deal', 'Declined service', 'Not now', 'Withdrawn'];
 
 export const pageStatuses: Record<StagePage, string[]> = {
   Outreach: ['Connection Request Sent', 'Accepted', 'Initial DM sent'],
@@ -21,9 +21,7 @@ export const pageStatuses: Record<StagePage, string[]> = {
 
 export const isStagePage = (page: string): page is StagePage => page in pageStatuses;
 
-export const DAILY_TARGET = 50; // per LinkedIn account, per day, for each kind of send
 export const sendTypes = [[OPEN_PROFILE, 'Open profile'], [CONNECTION, 'Connection requests']];
-export const profiles = ['Personal LinkedIn', 'Mummy LinkedIn'];
 
 /** One form of each profile address, so the same person is recognised however the link was pasted. */
 export const profilePath = (url = '') => url.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^[a-z]{2,3}\./, '').split(/[?#]/)[0].replace(/\/+$/, '');
@@ -114,9 +112,13 @@ export function CopyButton({ text }: { text: string }) {
 }
 
 /** The saved message for someone's next step, with their first name filled in. */
+export function messageFor(record: StageRecord, templates: Record<string, string>) {
+  return templates[nextStep(record)?.label || '']?.replaceAll('{name}', record.name.split(' ')[0]) || '';
+}
+
 function Message({ record, templates }: { record: StageRecord; templates: Record<string, string> }) {
-  const template = templates[nextStep(record)?.label || ''];
-  return template ? <CopyButton text={template.replaceAll('{name}', record.name.split(' ')[0])} /> : null;
+  const text = messageFor(record, templates);
+  return text ? <CopyButton text={text} /> : null;
 }
 
 export function ShowMore({ hidden, onClick }: { hidden: number; onClick: () => void }) {

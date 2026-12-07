@@ -1,13 +1,14 @@
 'use client';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { CONNECTION, DAILY_TARGET, DueList, OPEN_PROFILE, ProfileLine, daysFromToday, isFollowUp, isReply, nextStep, profiles, sendTypes, sentToday, type StageDetails } from './stages';
+import MonthTarget from './month-target';
+import { CONNECTION, DAILY_TARGET, STALE_DAYS, isStale, DueList, OPEN_PROFILE, ProfileLine, daysFromToday, isFollowUp, isReply, nextStep, profiles, sendTypes, sentToday, type StageDetails } from './stages';
 
 type TodayRecord = StageDetails & { id: number; name: string; title?: string; status: string };
 
 const usd = (n: number) => '$' + n.toLocaleString('en-US');
 const card = 'rounded-2xl border border-line bg-white p-5 shadow-sm';
 
-export default function TodayView({ records, templates, pipelineValue, openDeals, cashThisMonth, cashTotal, onGo, onMove }: { templates: Record<string, string>; records: TodayRecord[]; pipelineValue: number; openDeals: number; cashThisMonth: number; cashTotal: number; onGo: (page: string) => void; onMove: (record: TodayRecord, status: string, extra?: StageDetails) => void }) {
+export default function TodayView({ records, templates, pipelineValue, openDeals, cashThisMonth, cashTotal, onGo, onMove, onWork }: { onWork: () => void; templates: Record<string, string>; records: TodayRecord[]; pipelineValue: number; openDeals: number; cashThisMonth: number; cashTotal: number; onGo: (page: string) => void; onMove: (record: TodayRecord, status: string, extra?: StageDetails) => void }) {
   const today = daysFromToday(0);
   const replies = records.filter(r => isReply(r.status) && nextStep(r)!.due <= today);
   const followUps = records.filter(isFollowUp);
@@ -16,6 +17,8 @@ export default function TodayView({ records, templates, pipelineValue, openDeals
   const calls = records.filter(r => r.status === 'Call booked');
   const callsToday = calls.filter(r => r.callAt?.startsWith(today));
   const accepted = records.filter(r => r.status === 'Accepted');
+  const stale = records.filter(r => isStale(r)).length;
+  const waiting = records.some(r => { const step = nextStep(r); return step && step.due <= today; });
 
   const next = callsToday[0] ? { record: callsToday[0], title: `Prepare your call with ${callsToday[0].name}`, page: 'Calls' }
     : replies[0] ? { record: replies[0], title: `Reply to ${replies[0].name}`, page: 'Conversations' }
@@ -44,7 +47,10 @@ export default function TodayView({ records, templates, pipelineValue, openDeals
 
   return (
     <>
+      {waiting && <button onClick={onWork} className="mb-3 rounded-lg bg-moss text-white px-4 py-2 text-sm font-semibold">Work through them one by one</button>}
       <DueList records={records} templates={templates} onMove={onMove} />
+      {stale > 0 && <button onClick={() => onGo('Outreach')} className="mb-5 w-full rounded-2xl border border-coral bg-white px-5 py-3 text-left text-sm font-semibold">{stale} request{stale > 1 ? 's' : ''} not accepted in {STALE_DAYS} days. Withdraw them →</button>}
+      <MonthTarget collected={cashThisMonth} records={records} />
       <div className="grid grid-cols-6 gap-3 mb-5">
         {figures.map(([label, value, note]) => (
           <div key={label} className="rounded-2xl border border-line bg-white p-4 shadow-sm">

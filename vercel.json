@@ -1,3 +1,6 @@
 {
-  "crons": [{ "path": "/api/telegram/reminder", "schedule": "30 3 * * *" }]
+  "crons": [
+    { "path": "/api/telegram/reminder", "schedule": "30 3 * * *" },
+    { "path": "/api/telegram/evening", "schedule": "30 13 * * *" }
+  ]
 }
