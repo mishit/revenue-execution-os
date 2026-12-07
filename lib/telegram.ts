@@ -197,7 +197,7 @@ export async function sendWeekly() {
   const config = await getConfig();
   if (!config) return { connected: false };
   const saved: Items = Object.fromEntries((await readAll('')).map(row => [row.id.slice('item:'.length), row.data]));
-  const empty: Workspace = { prospects: [], campaigns: [], money: [], edits: {}, hidden: [], templates: {} };
+  const empty: Workspace = { prospects: [], campaigns: [], money: [], edits: {}, hidden: [], templates: {}, library: [] };
   const data = fromItems(saved, empty);
   await send(config, weeklyText(data.prospects as Person[], data.money as Money[]));
 

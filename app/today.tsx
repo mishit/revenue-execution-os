@@ -8,7 +8,7 @@ type TodayRecord = StageDetails & { id: number; name: string; title?: string; st
 const usd = (n: number) => '$' + n.toLocaleString('en-US');
 const card = 'rounded-2xl border border-line bg-white p-5 shadow-sm';
 
-export default function TodayView({ records, templates, pipelineValue, openDeals, cashThisMonth, cashTotal, onGo, onMove, onWork }: { onWork: () => void; templates: Record<string, string>; records: TodayRecord[]; pipelineValue: number; openDeals: number; cashThisMonth: number; cashTotal: number; onGo: (page: string) => void; onMove: (record: TodayRecord, status: string, extra?: StageDetails) => void }) {
+export default function TodayView({ records, templates, pipelineValue, openDeals, cashThisMonth, cashTotal, onGo, onMove, onWork, onWrite }: { onWrite: (record: TodayRecord) => void; onWork: () => void; templates: Record<string, string>; records: TodayRecord[]; pipelineValue: number; openDeals: number; cashThisMonth: number; cashTotal: number; onGo: (page: string) => void; onMove: (record: TodayRecord, status: string, extra?: StageDetails) => void }) {
   const today = daysFromToday(0);
   const replies = records.filter(r => isReply(r.status) && nextStep(r)!.due <= today);
   const followUps = records.filter(isFollowUp);
@@ -48,7 +48,7 @@ export default function TodayView({ records, templates, pipelineValue, openDeals
   return (
     <>
       {waiting && <button onClick={onWork} className="mb-3 rounded-lg bg-moss text-white px-4 py-2 text-sm font-semibold">Work through them one by one</button>}
-      <DueList records={records} templates={templates} onMove={onMove} />
+      <DueList records={records} templates={templates} onMove={onMove} onWrite={onWrite} />
       {stale > 0 && <button onClick={() => onGo('Outreach')} className="mb-5 w-full rounded-2xl border border-coral bg-white px-5 py-3 text-left text-sm font-semibold">{stale} request{stale > 1 ? 's' : ''} not accepted in {STALE_DAYS} days. Withdraw them →</button>}
       <MonthTarget collected={cashThisMonth} records={records} />
       <div className="grid grid-cols-6 gap-3 mb-5">

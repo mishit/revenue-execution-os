@@ -41,7 +41,7 @@ export async function GET(request: Request) {
 }
 
 const isChange = (change: unknown): change is [string, Item | null] => Array.isArray(change) && change.length === 2
-  && typeof change[0] === 'string' && /^[pmct]:.{1,200}$/.test(change[0])
+  && typeof change[0] === 'string' && /^[pmctl]:.{1,200}$/.test(change[0])
   && (change[1] === null || (typeof change[1] === 'object' && !Array.isArray(change[1])));
 
 export async function PUT(request: Request) {

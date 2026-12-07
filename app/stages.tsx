@@ -95,7 +95,7 @@ const columns: Record<StagePage, { heading: string; cells: [string, (r: StageRec
   Calls: { heading: 'Calls', cells: [['Date and time', r => showDate(r.callAt)], ['Prep notes', r => r.notes || '—']] },
 };
 
-type Actions<T> = { onMove: (record: T, status: string, extra?: StageDetails) => void; onBook: (record: T) => void; onEdit: (record: T) => void; onDelete: (record: T) => void; templates: Record<string, string> };
+type Actions<T> = { onMove: (record: T, status: string, extra?: StageDetails) => void; onBook: (record: T) => void; onEdit: (record: T) => void; onDelete: (record: T) => void; onWrite: (record: T) => void; templates: Record<string, string> };
 
 const primary = 'rounded-lg bg-moss text-white px-3 py-2 text-xs font-semibold';
 const secondary = 'rounded-lg border border-line px-3 py-2 text-xs font-semibold';
@@ -163,7 +163,7 @@ export function StageTable<T extends StageRecord>({ page, records, ...actions }:
                 <td className="px-5 py-4"><div className="font-semibold">{r.name}</div><ProfileLine record={page === 'Calls' ? { ...r, notes: undefined } : r} /></td>
                 <td className="px-5 py-4"><span className="rounded-full bg-[#edf5ef] text-moss px-2.5 py-1 text-xs font-semibold whitespace-nowrap">{r.status}</span></td>
                 {cells.map(([label, value]) => <td key={label} className="px-5 py-4 text-xs text-slate-600">{value(r)}</td>)}
-                <td className="px-5 py-4"><div className="flex flex-wrap gap-2">{page !== 'Conversations' && page !== 'Calls' && <Message record={r} templates={actions.templates} />}{buttons(page, r, actions)}<button onClick={() => actions.onEdit(r)} className={secondary}>Edit</button><button onClick={() => actions.onDelete(r)} className={`${secondary} text-coral`}>Delete</button></div></td>
+                <td className="px-5 py-4"><div className="flex flex-wrap gap-2">{page !== 'Conversations' && page !== 'Calls' && <Message record={r} templates={actions.templates} />}<button onClick={() => actions.onWrite(r)} className={secondary}>Write message</button>{buttons(page, r, actions)}<button onClick={() => actions.onEdit(r)} className={secondary}>Edit</button><button onClick={() => actions.onDelete(r)} className={`${secondary} text-coral`}>Delete</button></div></td>
               </tr>
             ))}
           </tbody>
@@ -175,7 +175,7 @@ export function StageTable<T extends StageRecord>({ page, records, ...actions }:
 }
 
 /** The reminder list: everyone whose message is due today or overdue, oldest first. */
-export function DueList<T extends StageRecord>({ records, templates, onMove }: { records: T[]; templates: Record<string, string>; onMove: (record: T, status: string, extra?: StageDetails) => void }) {
+export function DueList<T extends StageRecord>({ records, templates, onMove, onWrite }: { onWrite: (record: T) => void; records: T[]; templates: Record<string, string>; onMove: (record: T, status: string, extra?: StageDetails) => void }) {
   const today = daysFromToday(0);
   const [limit, setLimit] = useState(PAGE);
   const rows = records.flatMap(record => {
@@ -197,6 +197,7 @@ export function DueList<T extends StageRecord>({ records, templates, onMove }: {
               <div className={`w-28 text-xs font-semibold ${step.due < today ? 'text-coral' : 'text-moss'}`}>{dueText(step.due)}</div>
               <div className="flex gap-2">
                 <Message record={record} templates={templates} />
+                <button onClick={() => onWrite(record)} className={secondary}>Write message</button>
                 <button onClick={() => onMove(record, step.to, isReply(record.status) ? { due: daysFromToday(FOLLOW_UP_GAP) } : undefined)} className={primary}>{step.done}</button>
                 {!isReply(record.status) && <button onClick={() => onMove(record, 'In conversation')} className={secondary}>Replied</button>}
               </div>

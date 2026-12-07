@@ -1,6 +1,6 @@
 'use client';
 
-export type Field = { name: string; label: string; type?: 'text' | 'number' | 'date' | 'datetime-local'; options?: string[]; value?: string; required?: boolean; pattern?: string; hint?: string; sets?: { field: string; to: Record<string, string> } };
+export type Field = { name: string; label: string; type?: 'text' | 'number' | 'date' | 'datetime-local' | 'textarea'; options?: string[]; value?: string; required?: boolean; pattern?: string; hint?: string; sets?: { field: string; to: Record<string, string> } };
 
 import { useState } from 'react';
 
@@ -19,7 +19,9 @@ export default function AddForm({ title, fields, onSave, onClose }: { title: str
         {fields.map(f => (
           <label key={f.name} className="mt-4 block text-sm text-slate-600">
             {f.label}
-            {f.options
+            {f.type === 'textarea'
+              ? <textarea name={f.name} rows={9} defaultValue={f.value} required={f.required} placeholder={f.hint} className={inputClass} />
+              : f.options
               ? <select name={f.name} defaultValue={f.value} className={inputClass} onChange={event => {
                   const target = f.sets && event.target.form?.elements.namedItem(f.sets.field);
                   if (f.sets && target instanceof HTMLSelectElement) target.value = f.sets.to[event.target.value];

@@ -15,6 +15,7 @@ function isBackup(value: unknown): value is BackupData {
     && listOf(value.money, ['client', 'kind'], ['id', 'amount'])
     && isObject(value.edits) && Object.values(value.edits).every(isObject)
     && Array.isArray(value.hidden)
+    && (value.library === undefined || listOf(value.library, ['title', 'group', 'text'], ['id']))
     && (value.templates === undefined || (isObject(value.templates) && Object.values(value.templates).every(t => typeof t === 'string')));
 }
 
