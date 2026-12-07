@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
+import { denyUnlessPrivate } from '@/lib/private-access';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 
 const OWNER_ID = '00000000-0000-0000-0000-000000000001';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = denyUnlessPrivate(request);
+  if (denied) return denied;
   try {
     const supabase = getSupabaseServerClient();
     const [{ data: prospects, error: prospectError }, { data: campaigns, error: campaignError }, { data: activities, error: activityError }] = await Promise.all([

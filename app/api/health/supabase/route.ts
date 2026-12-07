@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
+import { denyUnlessPrivate } from '@/lib/private-access';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = denyUnlessPrivate(request);
+  if (denied) return denied;
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     if (!url) return NextResponse.json({ ok: false, error: 'Missing NEXT_PUBLIC_SUPABASE_URL' }, { status: 500 });

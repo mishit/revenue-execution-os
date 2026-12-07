@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { denyUnlessPrivate } from '@/lib/private-access';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 
 const OWNER_ID = '00000000-0000-0000-0000-000000000001';
@@ -10,10 +11,8 @@ type ImportedProspect = {
 };
 
 export async function POST(request: Request) {
-  const expected = process.env.PRIVATE_ACCESS_TOKEN;
-  if (!expected || request.headers.get('x-private-access-token') !== expected) {
-    return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
-  }
+  const denied = denyUnlessPrivate(request);
+  if (denied) return denied;
   try {
     const body = await request.json() as { prospects?: ImportedProspect[] };
     const rows = (body.prospects || []).filter(item => item.fullName || item.firstName || item.linkedinUrl);

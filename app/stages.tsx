@@ -1,0 +1,161 @@
+'use client';
+import type { Field } from './add-form';
+
+export type StagePage = 'Outreach' | 'Follow ups' | 'Conversations' | 'Calls';
+
+export type StageDetails = { outreachType?: string; sentOn?: string; linkedinUrl?: string; profile?: string; due?: string; lastMessage?: string; next?: string; callAt?: string; notes?: string };
+
+type StageRecord = StageDetails & { id: number; name: string; title: string; status: string };
+
+export const allStatuses = ['Connection Request Sent', 'Accepted', 'Initial DM sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Responded', 'Positive reply', 'In conversation', 'Call booked', 'Call attended', 'No show', 'Proposal sent', 'Closed deal', 'Declined service', 'Not now'];
+
+export const pageStatuses: Record<StagePage, string[]> = {
+  Outreach: ['Connection Request Sent', 'Accepted', 'Initial DM sent'],
+  'Follow ups': ['Follow-up 1', 'Follow-up 2', 'Follow-up 3'],
+  Conversations: ['In conversation', 'Responded', 'Positive reply'],
+  Calls: ['Call booked', 'Call attended', 'No show'],
+};
+
+export const isStagePage = (page: string): page is StagePage => page in pageStatuses;
+
+/** Database values such as FOLLOW_UP_1 become the labels used on screen. */
+export function statusLabel(status: string) {
+  if (status === 'NOT_CONTACTED' || status === 'REQUEST_SENT') return 'Connection Request Sent';
+  if (status === 'REQUEST_ACCEPTED') return 'Accepted';
+  if (status === 'Won' || status === 'WON') return 'Closed deal';
+  if (!/^[A-Z0-9_]+$/.test(status)) return status;
+  const words = status.toLowerCase().replace(/_/g, ' ').replace('follow up', 'follow-up').replace('dm', 'DM');
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+export function daysFromToday(days: number) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export const CONNECTION = 'Connection request';
+export const OPEN_PROFILE = 'Open profile message';
+export const OPEN_PROFILE_TARGET = 50; // per LinkedIn profile, per day
+export const profiles = ['Personal LinkedIn', 'Mummy LinkedIn'];
+
+/** One form of each profile address, so the same person is recognised however the link was pasted. */
+export const profilePath = (url = '') => url.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^[a-z]{2,3}\./, '').split(/[?#]/)[0].replace(/\/+$/, '');
+
+export const urlField = (value?: string, required = false): Field => ({ name: 'linkedinUrl', label: 'LinkedIn URL', value, required, pattern: '\\s*([Hh][Tt][Tt][Pp][Ss]?://)?([A-Za-z]{2,3}\\.)?[Ll]inked[Ii]n\\.com/in/\\S+\\s*', hint: 'https://www.linkedin.com/in/name' });
+
+export function ProfileLine({ record }: { record: { linkedinUrl?: string; title: string } }) {
+  const path = profilePath(record.linkedinUrl);
+  return (
+    <div className="text-xs text-slate-500 mt-1 break-all">
+      {path.startsWith('linkedin.com/') ? <a href={`https://www.${path}`} target="_blank" rel="noreferrer" className="text-moss underline">{path.replace('linkedin.com', '')}</a> : 'No LinkedIn URL'}
+      {record.title && record.title !== '—' ? ` · ${record.title}` : ''}
+    </div>
+  );
+}
+
+export function SendCounts({ records }: { records: StageDetails[] }) {
+  const requests = records.filter(r => (r.outreachType || CONNECTION) === CONNECTION && r.sentOn === daysFromToday(0));
+  const cards = [
+    ...profiles.map(p => ({ label: `Open profile today · ${p}`, value: `${openSentToday(records, p)} / ${OPEN_PROFILE_TARGET}`, note: `${Math.max(0, OPEN_PROFILE_TARGET - openSentToday(records, p))} left today` })),
+    { label: 'Connection requests today', value: String(requests.length), note: profiles.map(p => `${p.replace(' LinkedIn', '')}: ${requests.filter(r => r.profile === p).length}`).join(' · ') },
+  ];
+  return (
+    <div className="grid grid-cols-3 gap-4 mb-4">
+      {cards.map(card => (
+        <div key={card.label} className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div className="text-sm text-slate-500">{card.label}</div>
+          <div className="text-3xl font-bold mt-2">{card.value}</div>
+          <div className="text-xs text-slate-500 mt-2">{card.note}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export const startingStatus: Record<string, string> = { [CONNECTION]: 'Connection Request Sent', [OPEN_PROFILE]: 'Initial DM sent' };
+
+export const openSentToday = (records: StageDetails[], profile: string) => records.filter(r => r.outreachType === OPEN_PROFILE && r.profile === profile && r.sentOn === daysFromToday(0)).length;
+
+/** Which list a status shows up in, for the message after saving. */
+export const listedUnder = (status: string) => Object.entries(pageStatuses).find(([, list]) => list.includes(status))?.[0] || 'Prospects';
+
+export function detailFields(page: StagePage, r: StageDetails = {}): Field[] {
+  if (page === 'Outreach') return [
+    { name: 'outreachType', label: 'Outreach type', options: [CONNECTION, OPEN_PROFILE], value: r.outreachType },
+    { name: 'profile', label: 'Sent from', options: profiles, value: r.profile },
+    { name: 'sentOn', label: 'Date sent', type: 'date', value: r.sentOn },
+    { name: 'next', label: 'Next action', value: r.next },
+  ];
+  if (page === 'Follow ups') return [{ name: 'due', label: 'Due date', type: 'date', value: r.due }];
+  if (page === 'Conversations') return [
+    { name: 'lastMessage', label: 'Last message', value: r.lastMessage },
+    { name: 'next', label: 'Next step', value: r.next },
+  ];
+  return [
+    { name: 'callAt', label: 'Call date and time', type: 'datetime-local', value: r.callAt },
+    { name: 'notes', label: 'Prep notes', value: r.notes },
+  ];
+}
+
+const showDate = (value?: string) => value ? new Date(value.includes('T') ? value : value + 'T00:00').toLocaleString('en-US', value.includes('T') ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' }) : 'Not set';
+
+const columns: Record<StagePage, { heading: string; cells: [string, (r: StageRecord) => string][] }> = {
+  Outreach: { heading: 'Sent, awaiting next step', cells: [['Type', r => r.outreachType || CONNECTION], ['Sent from', r => r.profile || 'Not set'], ['Date sent', r => showDate(r.sentOn)], ['Next action', r => r.next || '—']] },
+  'Follow ups': { heading: 'Follow-ups due', cells: [['Follow-up', r => r.status.replace('Follow-up ', '#') + ' of 3'], ['Due date', r => showDate(r.due)]] },
+  Conversations: { heading: 'Open conversations', cells: [['Last message', r => r.lastMessage || '—'], ['Next step', r => r.next || '—']] },
+  Calls: { heading: 'Calls', cells: [['Date and time', r => showDate(r.callAt)], ['Prep notes', r => r.notes || '—']] },
+};
+
+type Actions<T> = { onMove: (record: T, status: string, extra?: StageDetails) => void; onBook: (record: T) => void; onEdit: (record: T) => void; onDelete: (record: T) => void };
+
+const primary = 'rounded-lg bg-moss text-white px-3 py-2 text-xs font-semibold';
+const secondary = 'rounded-lg border border-line px-3 py-2 text-xs font-semibold';
+
+function buttons<T extends StageRecord>(page: StagePage, r: T, { onMove, onBook }: Actions<T>) {
+  const button = (label: string, onClick: () => void, className = primary) => <button key={label} onClick={onClick} className={className}>{label}</button>;
+  const replied = button('Replied', () => onMove(r, 'In conversation'), secondary);
+  const followUp = (status: string) => onMove(r, status, { due: daysFromToday(3) });
+
+  if (page === 'Outreach') {
+    if (r.status === 'Connection Request Sent') return [button('Mark accepted', () => onMove(r, 'Accepted', { next: 'Send initial DM' }))];
+    if (r.status === 'Accepted') return [button('Mark DM sent', () => onMove(r, 'Initial DM sent', { next: 'Wait for reply' })), replied];
+    return [button('Start follow-ups', () => followUp('Follow-up 1')), replied];
+  }
+  if (page === 'Follow ups') {
+    const next = r.status === 'Follow-up 1' ? 'Follow-up 2' : r.status === 'Follow-up 2' ? 'Follow-up 3' : null;
+    return [button('Mark followed up', () => next ? followUp(next) : onMove(r, 'Not now')), replied];
+  }
+  if (page === 'Conversations') return [button('Book call', () => onBook(r))];
+  if (r.status === 'Call booked') return [button('Attended', () => onMove(r, 'Call attended')), button('No-show', () => onMove(r, 'No show'), secondary)];
+  if (r.status === 'No show') return [button('Rebook', () => onBook(r))];
+  return [button('Proposal sent', () => onMove(r, 'Proposal sent'))];
+}
+
+export function StageTable<T extends StageRecord>({ page, records, ...actions }: { page: StagePage; records: T[] } & Actions<T>) {
+  const { heading, cells } = columns[page];
+  const rows = records.filter(r => pageStatuses[page].includes(r.status));
+  return (
+    <div className="rounded-2xl border border-line bg-white shadow-sm overflow-x-auto">
+      <div className="px-5 py-4 border-b border-line font-semibold">{heading} ({rows.length})</div>
+      {rows.length ? (
+        <table className="w-full text-left text-sm">
+          <thead className="text-[11px] uppercase tracking-wide text-slate-500">
+            <tr>{['Prospect', 'Status', ...cells.map(([label]) => label), 'Actions'].map(label => <th key={label} className="px-5 py-3 font-semibold">{label}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={r.id} className="border-t border-line">
+                <td className="px-5 py-4"><div className="font-semibold">{r.name}</div><ProfileLine record={r} /></td>
+                <td className="px-5 py-4"><span className="rounded-full bg-[#edf5ef] text-moss px-2.5 py-1 text-xs font-semibold whitespace-nowrap">{r.status}</span></td>
+                {cells.map(([label, value]) => <td key={label} className="px-5 py-4 text-xs text-slate-600">{value(r)}</td>)}
+                <td className="px-5 py-4"><div className="flex flex-wrap gap-2">{buttons(page, r, actions)}<button onClick={() => actions.onEdit(r)} className={secondary}>Edit</button><button onClick={() => actions.onDelete(r)} className={`${secondary} text-coral`}>Delete</button></div></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <div className="p-8 text-center text-sm text-slate-500">Nothing here right now.</div>}
+    </div>
+  );
+}
