@@ -1,6 +1,6 @@
 // Reminder rules shared by the screen and the Telegram message.
 
-export type StageDetails = { outreachType?: string; sentOn?: string; linkedinUrl?: string; profile?: string; due?: string; lastMessage?: string; next?: string; callAt?: string; notes?: string };
+export type StageDetails = { outreachType?: string; sentOn?: string; linkedinUrl?: string; profile?: string; due?: string; lastMessage?: string; next?: string; callAt?: string; notes?: string; history?: Record<string, string> };
 
 /** Database values such as FOLLOW_UP_1 become the labels used on screen. */
 export function statusLabel(status: string) {

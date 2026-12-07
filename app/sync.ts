@@ -11,6 +11,7 @@ type Data = {
   money: { id: number }[];
   edits: Record<string, object>;
   hidden: number[];
+  templates: Record<string, string>;
 };
 
 /** local: no database. setup: database table missing. offline: changes wait in this browser. */
@@ -30,6 +31,7 @@ function merge<T extends Data>(remote: T, local: T): T {
     campaigns: union(remote.campaigns, local.campaigns, c => c.name),
     edits,
     hidden,
+    templates: { ...remote.templates, ...local.templates },
   };
 }
 
@@ -115,10 +117,17 @@ export function useStore<T extends Data>(empty: T) {
     return ok;
   };
 
+  /** Trades the password for a session. Returns what went wrong, or nothing. */
   const unlock = async (password: string) => {
-    localStorage.setItem(TOKEN, password);
+    try {
+      const response = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
+      const body = await response.json() as { session?: string; error?: string };
+      if (!body.session) return body.error || 'Could not sign in.';
+      localStorage.setItem(TOKEN, body.session);
+    } catch { return 'No connection. Try again.'; }
     await running.current;
     await sync();
+    return '';
   };
 
   const lock = () => {

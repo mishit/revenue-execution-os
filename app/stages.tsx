@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import type { Field } from './add-form';
 import { CONNECTION, FOLLOW_UP_GAP, OPEN_PROFILE, daysFromToday, dueFor, isFollowUp, isReply, nextStep, statusLabel, type StageDetails } from './reminders';
 
@@ -7,7 +8,7 @@ export type { StageDetails };
 
 export type StagePage = 'Outreach' | 'Follow ups' | 'Conversations' | 'Calls';
 
-type StageRecord = StageDetails & { id: number; name: string; title: string; status: string };
+type StageRecord = StageDetails & { id: number; name: string; title?: string; status: string };
 
 export const allStatuses = ['Connection Request Sent', 'Accepted', 'Initial DM sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Responded', 'Positive reply', 'In conversation', 'Call booked', 'Call attended', 'No show', 'Proposal sent', 'Closed deal', 'Declined service', 'Not now'];
 
@@ -29,7 +30,7 @@ export const profilePath = (url = '') => url.trim().toLowerCase().replace(/^http
 
 export const urlField = (value?: string, required = false): Field => ({ name: 'linkedinUrl', label: 'LinkedIn URL', value, required, pattern: '\\s*([Hh][Tt][Tt][Pp][Ss]?://)?([A-Za-z]{2,3}\\.)?[Ll]inked[Ii]n\\.com/in/\\S+\\s*', hint: 'https://www.linkedin.com/in/name' });
 
-export function ProfileLine({ record }: { record: { linkedinUrl?: string; title: string } }) {
+export function ProfileLine({ record }: { record: { linkedinUrl?: string; title?: string } }) {
   const path = profilePath(record.linkedinUrl);
   return (
     <div className="text-xs text-slate-500 mt-1 break-all">
@@ -89,16 +90,38 @@ export function detailFields(page: StagePage, r: StageDetails = {}): Field[] {
 const showDate = (value?: string) => value ? new Date(value.includes('T') ? value : value + 'T00:00').toLocaleString('en-US', value.includes('T') ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' }) : 'Not set';
 
 const columns: Record<StagePage, { heading: string; cells: [string, (r: StageRecord) => string][] }> = {
-  Outreach: { heading: 'Sent, awaiting next step', cells: [['Type', r => r.outreachType || CONNECTION], ['Sent from', r => r.profile || 'Not set'], ['Date sent', r => showDate(r.sentOn)], ['Next action', r => r.next || '—']] },
+  Outreach: { heading: 'Sent, awaiting next step', cells: [['Type', r => r.outreachType || CONNECTION], ['Sent from', r => r.profile || 'Not set'], ['Date sent', r => showDate(r.sentOn)], ['Next action', r => r.next || (r.status === 'Connection Request Sent' ? 'Wait for acceptance' : r.status === 'Accepted' ? 'Send initial DM' : 'Wait for reply')]] },
   'Follow ups': { heading: 'Waiting for a follow-up', cells: [['Next step', r => nextStep(r)?.label || '—'], ['Due', r => dueText(nextStep(r)?.due || '')], ['Sent from', r => r.profile || 'Not set']] },
   Conversations: { heading: 'Open conversations', cells: [['Last message', r => r.lastMessage || '—'], ['Next step', r => r.next || '—']] },
   Calls: { heading: 'Calls', cells: [['Date and time', r => showDate(r.callAt)], ['Prep notes', r => r.notes || '—']] },
 };
 
-type Actions<T> = { onMove: (record: T, status: string, extra?: StageDetails) => void; onBook: (record: T) => void; onEdit: (record: T) => void; onDelete: (record: T) => void };
+type Actions<T> = { onMove: (record: T, status: string, extra?: StageDetails) => void; onBook: (record: T) => void; onEdit: (record: T) => void; onDelete: (record: T) => void; templates: Record<string, string> };
 
 const primary = 'rounded-lg bg-moss text-white px-3 py-2 text-xs font-semibold';
 const secondary = 'rounded-lg border border-line px-3 py-2 text-xs font-semibold';
+
+const PAGE = 100;
+
+export function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" onClick={() => navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    })}>{copied ? 'Copied' : 'Copy message'}</button>
+  );
+}
+
+/** The saved message for someone's next step, with their first name filled in. */
+function Message({ record, templates }: { record: StageRecord; templates: Record<string, string> }) {
+  const template = templates[nextStep(record)?.label || ''];
+  return template ? <CopyButton text={template.replaceAll('{name}', record.name.split(' ')[0])} /> : null;
+}
+
+export function ShowMore({ hidden, onClick }: { hidden: number; onClick: () => void }) {
+  return hidden > 0 ? <button onClick={onClick} className="w-full border-t border-line px-5 py-3 text-xs font-semibold text-moss">Show more ({hidden} not shown). Search finds anyone.</button> : null;
+}
 
 function buttons<T extends StageRecord>(page: StagePage, r: T, { onMove, onBook }: Actions<T>) {
   const button = (label: string, onClick: () => void, className = primary) => <button key={label} onClick={onClick} className={className}>{label}</button>;
@@ -120,6 +143,7 @@ function buttons<T extends StageRecord>(page: StagePage, r: T, { onMove, onBook 
 
 export function StageTable<T extends StageRecord>({ page, records, ...actions }: { page: StagePage; records: T[] } & Actions<T>) {
   const { heading, cells } = columns[page];
+  const [limit, setLimit] = useState(PAGE);
   const rows = records.filter(r => pageStatuses[page].includes(r.status) && (page !== 'Follow ups' || nextStep(r)));
   if (page === 'Follow ups') rows.sort((a, b) => (nextStep(a)?.due || '').localeCompare(nextStep(b)?.due || ''));
   return (
@@ -131,24 +155,26 @@ export function StageTable<T extends StageRecord>({ page, records, ...actions }:
             <tr>{['Prospect', 'Status', ...cells.map(([label]) => label), 'Actions'].map(label => <th key={label} className="px-5 py-3 font-semibold">{label}</th>)}</tr>
           </thead>
           <tbody>
-            {rows.map(r => (
+            {rows.slice(0, limit).map(r => (
               <tr key={r.id} className="border-t border-line">
                 <td className="px-5 py-4"><div className="font-semibold">{r.name}</div><ProfileLine record={r} /></td>
                 <td className="px-5 py-4"><span className="rounded-full bg-[#edf5ef] text-moss px-2.5 py-1 text-xs font-semibold whitespace-nowrap">{r.status}</span></td>
                 {cells.map(([label, value]) => <td key={label} className="px-5 py-4 text-xs text-slate-600">{value(r)}</td>)}
-                <td className="px-5 py-4"><div className="flex flex-wrap gap-2">{buttons(page, r, actions)}<button onClick={() => actions.onEdit(r)} className={secondary}>Edit</button><button onClick={() => actions.onDelete(r)} className={`${secondary} text-coral`}>Delete</button></div></td>
+                <td className="px-5 py-4"><div className="flex flex-wrap gap-2">{page !== 'Conversations' && page !== 'Calls' && <Message record={r} templates={actions.templates} />}{buttons(page, r, actions)}<button onClick={() => actions.onEdit(r)} className={secondary}>Edit</button><button onClick={() => actions.onDelete(r)} className={`${secondary} text-coral`}>Delete</button></div></td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : <div className="p-8 text-center text-sm text-slate-500">Nothing here right now.</div>}
+      <ShowMore hidden={rows.length - limit} onClick={() => setLimit(limit + PAGE)} />
     </div>
   );
 }
 
 /** The reminder list: everyone whose message is due today or overdue, oldest first. */
-export function DueList<T extends StageRecord>({ records, onMove }: { records: T[]; onMove: (record: T, status: string, extra?: StageDetails) => void }) {
+export function DueList<T extends StageRecord>({ records, templates, onMove }: { records: T[]; templates: Record<string, string>; onMove: (record: T, status: string, extra?: StageDetails) => void }) {
   const today = daysFromToday(0);
+  const [limit, setLimit] = useState(PAGE);
   const rows = records.flatMap(record => {
     const step = nextStep(record);
     return step && step.due <= today ? [{ record, step }] : [];
@@ -161,17 +187,19 @@ export function DueList<T extends StageRecord>({ records, onMove }: { records: T
       </div>
       {rows.length > 0 && (
         <div className="max-h-96 overflow-y-auto">
-          {rows.map(({ record, step }) => (
+          {rows.slice(0, limit).map(({ record, step }) => (
             <div key={record.id} className="flex flex-wrap items-center gap-4 border-t border-line px-5 py-3">
               <div className="flex-1 min-w-48"><div className="font-semibold text-sm">{record.name}</div><ProfileLine record={record} /></div>
               <div className="w-44 text-sm">{step.label}<div className="text-xs text-slate-500">{record.profile || ''}</div></div>
               <div className={`w-28 text-xs font-semibold ${step.due < today ? 'text-coral' : 'text-moss'}`}>{dueText(step.due)}</div>
               <div className="flex gap-2">
+                <Message record={record} templates={templates} />
                 <button onClick={() => onMove(record, step.to, isReply(record.status) ? { due: daysFromToday(FOLLOW_UP_GAP) } : undefined)} className={primary}>{step.done}</button>
                 {!isReply(record.status) && <button onClick={() => onMove(record, 'In conversation')} className={secondary}>Replied</button>}
               </div>
             </div>
           ))}
+          <ShowMore hidden={rows.length - limit} onClick={() => setLimit(limit + PAGE)} />
         </div>
       )}
     </div>

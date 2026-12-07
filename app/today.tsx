@@ -2,12 +2,12 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { CONNECTION, DAILY_TARGET, DueList, OPEN_PROFILE, ProfileLine, daysFromToday, isFollowUp, isReply, nextStep, profiles, sendTypes, sentToday, type StageDetails } from './stages';
 
-type TodayRecord = StageDetails & { id: number; name: string; title: string; status: string };
+type TodayRecord = StageDetails & { id: number; name: string; title?: string; status: string };
 
 const usd = (n: number) => '$' + n.toLocaleString('en-US');
 const card = 'rounded-2xl border border-line bg-white p-5 shadow-sm';
 
-export default function TodayView({ records, pipelineValue, openDeals, cashThisMonth, cashTotal, onGo, onMove }: { records: TodayRecord[]; pipelineValue: number; openDeals: number; cashThisMonth: number; cashTotal: number; onGo: (page: string) => void; onMove: (record: TodayRecord, status: string, extra?: StageDetails) => void }) {
+export default function TodayView({ records, templates, pipelineValue, openDeals, cashThisMonth, cashTotal, onGo, onMove }: { templates: Record<string, string>; records: TodayRecord[]; pipelineValue: number; openDeals: number; cashThisMonth: number; cashTotal: number; onGo: (page: string) => void; onMove: (record: TodayRecord, status: string, extra?: StageDetails) => void }) {
   const today = daysFromToday(0);
   const replies = records.filter(r => isReply(r.status) && nextStep(r)!.due <= today);
   const followUps = records.filter(isFollowUp);
@@ -44,7 +44,7 @@ export default function TodayView({ records, pipelineValue, openDeals, cashThisM
 
   return (
     <>
-      <DueList records={records} onMove={onMove} />
+      <DueList records={records} templates={templates} onMove={onMove} />
       <div className="grid grid-cols-6 gap-3 mb-5">
         {figures.map(([label, value, note]) => (
           <div key={label} className="rounded-2xl border border-line bg-white p-4 shadow-sm">

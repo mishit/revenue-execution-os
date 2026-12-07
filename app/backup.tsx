@@ -10,11 +10,12 @@ const listOf = (value: unknown, texts: string[], numbers: string[]) => Array.isA
 
 function isBackup(value: unknown): value is BackupData {
   return isObject(value)
-    && listOf(value.prospects, ['name', 'status', 'campaign'], ['id'])
+    && listOf(value.prospects, ['name', 'status'], ['id'])
     && listOf(value.campaigns, ['name'], ['price'])
     && listOf(value.money, ['client', 'kind'], ['id', 'amount'])
     && isObject(value.edits) && Object.values(value.edits).every(isObject)
-    && Array.isArray(value.hidden);
+    && Array.isArray(value.hidden)
+    && (value.templates === undefined || (isObject(value.templates) && Object.values(value.templates).every(t => typeof t === 'string')));
 }
 
 export default function Backup<T>({ data, mode, onLock, onRestore, onMessage }: { mode: SyncMode; onLock: () => void; data: T; onRestore: (data: T) => void; onMessage: (message: string) => void }) {
