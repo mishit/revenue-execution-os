@@ -45,20 +45,27 @@ export async function readFile(file: File): Promise<Sheet[]> {
 
 export const fields = [
   { key: 'link', label: 'LinkedIn URL', guess: [/linked ?in/i, /profile.*(url|link)/i, /^(url|link)$/i] },
-  { key: 'name', label: 'Full name', guess: [/^(full ?)?name$/i, /^(prospect|contact|lead|person)( name)?$/i] },
+  { key: 'name', label: 'Full name', guess: [/^(full ?)?name$/i, /^(prospect|contact|lead|person)( name)?$/i, /^decision[ -]?maker( name)?$/i] },
   { key: 'first', label: 'First name', guess: [/^first ?name$/i] },
   { key: 'last', label: 'Last name', guess: [/^(last ?name|surname)$/i] },
   { key: 'title', label: 'Job title (goes in the note)', guess: [/title|designation|headline|position/i] },
   { key: 'company', label: 'Company (goes in the note)', guess: [/company|organi[sz]ation/i] },
-  { key: 'note', label: 'Note', guess: [/note|comment|remark/i] },
+  { key: 'note', label: 'Note', guess: [/^why ?now$/i, /note|comment|remark/i] },
+  { key: 'opener', label: 'LinkedIn opener (first message)', guess: [/opener|ice ?breaker|first ?(message|dm)/i] },
   { key: 'type', label: 'Outreach type', guess: [/type/i] },
   { key: 'profile', label: 'Sent from', guess: [/sent ?from|account|sender/i] },
-  { key: 'date', label: 'Date sent', guess: [/date|sent ?on/i] },
+  { key: 'date', label: 'Date sent', guess: [/^date$|sent ?(on|date)|date ?sent/i] },
   { key: 'status', label: 'Status', guess: [/status|stage/i] },
 ] as const;
 
 export type Field = typeof fields[number]['key'];
 export type Mapping = Partial<Record<Field, number>>;
+
+const readType = (text: string) => /open|inmail/i.test(text) ? OPEN_PROFILE : /connect|request/i.test(text) ? CONNECTION : undefined;
+const readAccount = (text: string) => /mum|mom|mother/i.test(text) ? profiles[1] : /personal|^(me|my|mine|self)\b/i.test(text) ? profiles[0] : undefined;
+const readStatus = (text: string) => { const wanted = statusLabel(text).toLowerCase(); return allStatuses.find(s => s.toLowerCase() === wanted); };
+/** A column called "Funding Stage" or "Trigger Type" is only used if its values mean something here. */
+const understood: Partial<Record<string, (text: string) => unknown>> = { type: readType, profile: readAccount, status: readStatus };
 
 /** Matches columns to fields by their headings. */
 export function guessMapping(headings: string[], data: Cell[][]) {
@@ -70,7 +77,8 @@ export function guessMapping(headings: string[], data: Cell[][]) {
   for (const field of fields) {
     if (mapping[field.key] !== undefined) continue;
     for (const pattern of field.guess) {
-      const column = headings.findIndex((h, i) => !taken.has(i) && pattern.test(h.trim()));
+      const read = understood[field.key];
+      const column = headings.findIndex((h, i) => !taken.has(i) && pattern.test(h.trim()) && (!read || data.slice(1, 21).some(row => read(String(row[i] ?? '').trim()))));
       if (column >= 0) { take(field.key, column); break; }
     }
   }
@@ -96,7 +104,7 @@ export function readDate(value: Cell) {
 }
 
 export type Defaults = { outreachType: string; profile: string; sentOn: string };
-export type Person = { name: string; linkedinUrl: string; notes?: string; outreachType: string; profile: string; sentOn: string; status: string };
+export type Person = { name: string; linkedinUrl: string; notes?: string; opener?: string; outreachType: string; profile: string; sentOn: string; status: string };
 
 /** Rows without a profile link are left out. A value that cannot be understood takes the default and is counted. */
 export function toPeople(rows: Cell[][], mapping: Mapping, defaults: Defaults) {
@@ -112,16 +120,16 @@ export function toPeople(rows: Cell[][], mapping: Mapping, defaults: Defaults) {
       return match || fallback;
     };
     const type = cell('type');
-    const outreachType = choose(type, /open|inmail/i.test(type) ? OPEN_PROFILE : /connect|request/i.test(type) ? CONNECTION : undefined, defaults.outreachType);
+    const outreachType = choose(type, readType(type), defaults.outreachType);
     const from = cell('profile');
-    const profile = choose(from, /mum|mom|mother/i.test(from) ? profiles[1] : /personal|^(me|my|mine|self)\b/i.test(from) ? profiles[0] : undefined, defaults.profile);
+    const profile = choose(from, readAccount(from), defaults.profile);
     const sentOn = choose(cell('date'), mapping.date === undefined ? '' : readDate(row[mapping.date]), defaults.sentOn);
-    const wanted = statusLabel(cell('status')).toLowerCase();
-    const status = choose(cell('status'), allStatuses.find(s => s.toLowerCase() === wanted), startingStatus[outreachType]);
+    const status = choose(cell('status'), readStatus(cell('status')), startingStatus[outreachType]);
     if (unclear) defaulted += 1;
     const notes = [cell('title'), cell('company'), cell('note')].filter(Boolean).join(' · ').slice(0, 300);
     const name = (cell('name') || [cell('first'), cell('last')].filter(Boolean).join(' ')).slice(0, 80) || nameFromPath(linkedinUrl);
-    people.push({ name, linkedinUrl, ...(notes ? { notes } : {}), outreachType, profile, sentOn, status });
+    const opener = cell('opener').slice(0, 1000);
+    people.push({ name, linkedinUrl, ...(notes ? { notes } : {}), ...(opener ? { opener } : {}), outreachType, profile, sentOn, status });
   }
   return { people, noLink, defaulted };
 }

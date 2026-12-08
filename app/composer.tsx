@@ -1,12 +1,13 @@
 'use client';
 import { useState } from 'react';
-import { messageFor, nextStep, profilePath, type StageDetails } from './stages';
+import { nextStep, profilePath, type StageDetails } from './stages';
 
 export type Template = { id: number; group: string; title: string; text: string; short?: string; long?: string; steps?: string[] };
 
 type Person = StageDetails & { id: number; name: string; status: string };
 
 const SAVED = 'saved';
+const OPENER = 'opener';
 const primary = 'rounded-lg bg-moss text-white px-4 py-2 text-sm font-semibold';
 
 /** Templates by group, with the ones suited to this step first. */
@@ -21,11 +22,14 @@ export function grouped(library: Template[], step = '') {
 /** The text to send one person: the saved message for this step, or any template with the blanks to fill in. */
 export default function Composer({ record, templates, library, onPick }: { record: Person; templates: Record<string, string>; library: Template[]; onPick: (title: string) => void }) {
   const step = nextStep(record)?.label || '';
-  const saved = messageFor(record, templates);
   const first = record.name.split(' ')[0];
   const fill = (text: string) => text.replaceAll('[Name]', first).replaceAll('{name}', first);
-  const [choice, setChoice] = useState(saved ? SAVED : '');
-  const [text, setText] = useState(saved);
+  const saved = fill(templates[step] || '');
+  const opener = record.opener || '';
+  // The opener is the first thing to say; later steps start from the saved message.
+  const start = opener && (!step || record.status === 'Accepted') ? OPENER : saved ? SAVED : '';
+  const [choice, setChoice] = useState(start);
+  const [text, setText] = useState(start === OPENER ? opener : start === SAVED ? saved : '');
   const [copied, setCopied] = useState(false);
   const template = library.find(t => String(t.id) === choice);
   const blanks = [...new Set(text.match(/\[[^\]\n]+\]/g) || [])];
@@ -42,10 +46,11 @@ export default function Composer({ record, templates, library, onPick }: { recor
         const value = event.target.value;
         const picked = library.find(t => String(t.id) === value);
         setChoice(value);
-        setText(value === SAVED ? saved : picked ? fill(picked.text) : '');
+        setText(value === OPENER ? opener : value === SAVED ? saved : picked ? fill(picked.text) : '');
         onPick(picked?.title || '');
       }}>
         <option value="">{library.length ? 'Choose a template…' : 'No templates yet. Add them on the Messages page.'}</option>
+        {opener && <option value={OPENER}>Their LinkedIn opener</option>}
         {saved && <option value={SAVED}>My saved message for this step</option>}
         {grouped(library, step).map(({ group, list, suggested }) => (
           <optgroup key={group} label={suggested ? `${group} (suggested now)` : group}>

@@ -39,6 +39,16 @@ export function ProfileLine({ record }: { record: { linkedinUrl?: string; title?
   );
 }
 
+/** Change the account or the outreach type straight from a list. */
+export function Pick({ label, value, options, onChange }: { label: string; value?: string; options: string[]; onChange: (value: string) => void }) {
+  return (
+    <select aria-label={label} value={value || ''} onChange={e => onChange(e.target.value)} className="max-w-44 rounded-lg border border-line bg-white px-2 py-1.5 text-xs">
+      {!value && <option value="">Not set</option>}
+      {options.map(o => <option key={o}>{o}</option>)}
+    </select>
+  );
+}
+
 export function SendCounts({ records }: { records: StageDetails[] }) {
   return (
     <div className="grid grid-cols-4 gap-4 mb-4">
@@ -71,7 +81,7 @@ export const dueText = (due: string) => {
 export function detailFields(page: StagePage, r: StageDetails = {}): Field[] {
   if (page === 'Outreach') return [
     { name: 'outreachType', label: 'Outreach type', options: [CONNECTION, OPEN_PROFILE], value: r.outreachType },
-    { name: 'profile', label: 'Sent from', options: profiles, value: r.profile },
+    { name: 'profile', label: 'Sent from', options: r.linkedinUrl && !r.profile ? ['', ...profiles] : profiles, value: r.profile },
     { name: 'sentOn', label: 'Date sent', type: 'date', value: r.sentOn },
     { name: 'next', label: 'Next action', value: r.next },
   ];
@@ -95,7 +105,7 @@ const columns: Record<StagePage, { heading: string; cells: [string, (r: StageRec
   Calls: { heading: 'Calls', cells: [['Date and time', r => showDate(r.callAt)], ['Prep notes', r => r.notes || '—']] },
 };
 
-type Actions<T> = { onMove: (record: T, status: string, extra?: StageDetails) => void; onBook: (record: T) => void; onEdit: (record: T) => void; onDelete: (record: T) => void; onWrite: (record: T) => void; templates: Record<string, string> };
+type Actions<T> = { onMove: (record: T, status: string, extra?: StageDetails) => void; onBook: (record: T) => void; onEdit: (record: T) => void; onDelete: (record: T) => void; onWrite: (record: T) => void; onAssign: (record: T, changes: StageDetails) => void; templates: Record<string, string> };
 
 const primary = 'rounded-lg bg-moss text-white px-3 py-2 text-xs font-semibold';
 const secondary = 'rounded-lg border border-line px-3 py-2 text-xs font-semibold';
@@ -114,7 +124,10 @@ export function CopyButton({ text }: { text: string }) {
 
 /** The saved message for someone's next step, with their first name filled in. */
 export function messageFor(record: StageRecord, templates: Record<string, string>) {
-  return templates[nextStep(record)?.label || '']?.replaceAll('{name}', record.name.split(' ')[0]) || '';
+  const step = nextStep(record)?.label || '';
+  // A new connection gets the opener written for them, if there is one.
+  if (record.status === 'Accepted' && record.opener) return record.opener;
+  return templates[step]?.replaceAll('{name}', record.name.split(' ')[0]) || '';
 }
 
 function Message({ record, templates }: { record: StageRecord; templates: Record<string, string> }) {
@@ -162,7 +175,10 @@ export function StageTable<T extends StageRecord>({ page, records, ...actions }:
               <tr key={r.id} className="border-t border-line">
                 <td className="px-5 py-4"><div className="font-semibold">{r.name}</div><ProfileLine record={page === 'Calls' ? { ...r, notes: undefined } : r} /></td>
                 <td className="px-5 py-4"><span className="rounded-full bg-[#edf5ef] text-moss px-2.5 py-1 text-xs font-semibold whitespace-nowrap">{r.status}</span></td>
-                {cells.map(([label, value]) => <td key={label} className="px-5 py-4 text-xs text-slate-600">{value(r)}</td>)}
+                {cells.map(([label, value]) => <td key={label} className="px-5 py-4 text-xs text-slate-600">{
+                  label === 'Type' ? <Pick label={`Outreach type for ${r.name}`} value={value(r)} options={[CONNECTION, OPEN_PROFILE]} onChange={outreachType => actions.onAssign(r, { outreachType })} />
+                  : label === 'Sent from' ? <Pick label={`Account for ${r.name}`} value={r.profile} options={profiles} onChange={profile => actions.onAssign(r, { profile })} />
+                  : value(r)}</td>)}
                 <td className="px-5 py-4"><div className="flex flex-wrap gap-2">{page !== 'Conversations' && page !== 'Calls' && <Message record={r} templates={actions.templates} />}<button onClick={() => actions.onWrite(r)} className={secondary}>Write message</button>{buttons(page, r, actions)}<button onClick={() => actions.onEdit(r)} className={secondary}>Edit</button><button onClick={() => actions.onDelete(r)} className={`${secondary} text-coral`}>Delete</button></div></td>
               </tr>
             ))}

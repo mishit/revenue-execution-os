@@ -40,7 +40,7 @@ export default function ImportFile({ saved, onImport, onClose }: { saved: { link
   return (
     <dialog ref={el => { if (el && !el.open) el.showModal(); }} onClose={onClose} aria-label="Import file" className="m-auto w-[min(680px,94vw)] rounded-2xl border border-line bg-white p-6 shadow-xl backdrop:bg-black/40">
       <h3 className="text-lg font-bold">Import file</h3>
-      <p className="mt-1 text-sm text-slate-600">Import people you have <b>already sent to</b>. The first row of the file must be the column headings.</p>
+      <p className="mt-1 text-sm text-slate-600">Everyone in the file is added as <b>sent</b>. You can change the account or outreach type on each person afterwards. The first row must be the column headings.</p>
       <input type="file" aria-label="Excel or CSV file" accept=".xlsx,.csv,.tsv" className={input} onChange={event => { const file = event.target.files?.[0]; if (file) open(file); }} />
       {error && <p role="alert" className="mt-3 text-sm text-coral">{error}</p>}
 
