@@ -21,8 +21,6 @@ const periods = [[30, 'Last 30 days'], [90, 'Last 90 days'], [180, 'Last 6 month
 const rate = (part: number, whole: number) => whole && part <= whole ? `${(part / whole * 100).toFixed(1).replace(/\.0$/, '')}%` : '';
 const of = (part: number, whole: number, what: string) => rate(part, whole) && `${rate(part, whole)} of ${what}`;
 const contacted = (c: Campaign, m: Numbers) => Math.min(c.people, m.sent_connections + m.sent_inmails);
-/** Replies out of everyone who could answer: accepted connections and InMails. */
-const replyRate = (m: Numbers) => rate(m.replies + m.inmail_replies, m.accepted_connections + m.sent_inmails);
 
 type Metric = { key: keyof Numbers; label: string; note: (m: Numbers) => string };
 const metrics: Metric[] = [
@@ -31,7 +29,7 @@ const metrics: Metric[] = [
   { key: 'accepted_connections', label: 'Accepted', note: m => of(m.accepted_connections, m.sent_connections, 'invites') },
   { key: 'sent_messages', label: 'Messages', note: m => m.accepted_connections ? `${(m.sent_messages / m.accepted_connections).toFixed(1)} per accept` : '' },
   { key: 'replies', label: 'Replies', note: m => of(m.replies, m.accepted_connections, 'accepted') },
-  { key: 'sent_inmails', label: 'InMails', note: m => m.sent_inmails ? `${m.inmail_replies} replied${rate(m.inmail_replies, m.sent_inmails) && ` (${rate(m.inmail_replies, m.sent_inmails)})`}` : '' },
+  { key: 'sent_inmails', label: 'Open profile', note: m => m.sent_inmails ? `${m.inmail_replies} replied${rate(m.inmail_replies, m.sent_inmails) && ` (${rate(m.inmail_replies, m.sent_inmails)})`}` : '' },
 ];
 
 const empty: Numbers = { sent_connections: 0, accepted_connections: 0, sent_messages: 0, replies: 0, sent_inmails: 0, inmail_replies: 0, views: 0 };
@@ -55,6 +53,15 @@ function Figure({ label, value, note }: { label: string; value: string | number;
       <div className="text-[11px] uppercase tracking-wide text-slate-500">{label}</div>
       <div className="text-2xl font-bold mt-1">{value}</div>
       <div className="text-xs text-slate-500 mt-1">{note}</div>
+    </div>
+  );
+}
+
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <div className="text-sm font-semibold">{title}</div>
+      <div className="grid grid-cols-4 gap-3 mt-2">{children}</div>
     </div>
   );
 }
@@ -181,19 +188,24 @@ export default function Aimfox({ onAdded }: { onAdded: () => void }) {
           </div>
           <p className="text-xs text-slate-500 mt-1">Since the campaign began</p>
           {m ? (
-            <div className="grid grid-cols-4 gap-5 mt-4">
-              <Figure label="People in list" value={campaign.people} />
-              <Figure label="Contacted" value={contacted(campaign, m)} note={of(contacted(campaign, m), campaign.people, 'the list')} />
-              <Figure label="Still to contact" value={campaign.people - contacted(campaign, m)} note={of(campaign.people - contacted(campaign, m), campaign.people, 'the list')} />
-              <Figure label="Profile views" value={m.views} note={of(m.views, campaign.people, 'the list')} />
-              <Figure label="Invites sent" value={m.sent_connections} note={of(m.sent_connections, campaign.people, 'the list')} />
-              <Figure label="Accepted" value={m.accepted_connections} note={of(m.accepted_connections, m.sent_connections, 'invites')} />
-              <Figure label="Messages sent" value={m.sent_messages} note={m.accepted_connections ? `${(m.sent_messages / m.accepted_connections).toFixed(1)} per accept` : ''} />
-              <Figure label="Message replies" value={m.replies} note={of(m.replies, m.accepted_connections, 'accepted')} />
-              <Figure label="InMails sent" value={m.sent_inmails} note={of(m.sent_inmails, campaign.people, 'the list')} />
-              <Figure label="InMail replies" value={m.inmail_replies} note={of(m.inmail_replies, m.sent_inmails, 'InMails')} />
-              <Figure label="All replies" value={m.replies + m.inmail_replies} note={replyRate(m) && `${replyRate(m)} reply rate`} />
-            </div>
+            <>
+              <Group title="The list">
+                <Figure label="People" value={campaign.people} />
+                <Figure label="Contacted" value={contacted(campaign, m)} note={of(contacted(campaign, m), campaign.people, 'the list')} />
+                <Figure label="Still to contact" value={campaign.people - contacted(campaign, m)} note={of(campaign.people - contacted(campaign, m), campaign.people, 'the list')} />
+                <Figure label="Profile views" value={m.views} note={of(m.views, campaign.people, 'the list')} />
+              </Group>
+              <Group title="Connection requests">
+                <Figure label="Sent" value={m.sent_connections} note={of(m.sent_connections, campaign.people, 'the list')} />
+                <Figure label="Accepted" value={m.accepted_connections} note={of(m.accepted_connections, m.sent_connections, 'sent')} />
+                <Figure label="Messages after accept" value={m.sent_messages} note={m.accepted_connections ? `${(m.sent_messages / m.accepted_connections).toFixed(1)} per accept` : ''} />
+                <Figure label="Replied" value={m.replies} note={of(m.replies, m.accepted_connections, 'accepted')} />
+              </Group>
+              <Group title="Open profile (no request needed)">
+                <Figure label="Sent" value={m.sent_inmails} note={of(m.sent_inmails, campaign.people, 'the list')} />
+                <Figure label="Replied" value={m.inmail_replies} note={of(m.inmail_replies, m.sent_inmails, 'sent')} />
+              </Group>
+            </>
           ) : <p className="text-sm text-slate-500 mt-4">Not started yet. {campaign.people} people are in its list.</p>}
         </div>
       ) : (
@@ -207,12 +219,16 @@ export default function Aimfox({ onAdded }: { onAdded: () => void }) {
                     <h3 className="font-bold">{c.name} <Badge state={c.state} /></h3>
                     <button className="rounded-lg bg-moss text-white px-3 py-1.5 text-xs font-semibold" onClick={() => { setCampaignId(c.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Open</button>
                   </div>
-                  <div className="grid grid-cols-4 gap-3 mt-4">
-                    <Figure label="Contacted" value={`${contacted(c, n)} / ${c.people}`} note={rate(contacted(c, n), c.people) && `${rate(contacted(c, n), c.people)} contacted`} />
-                    <Figure label="Invited" value={n.sent_connections} note={n.sent_inmails ? `+ ${n.sent_inmails} InMails` : 'total sent'} />
+                  <p className="text-xs text-slate-500 mt-2">{contacted(c, n)} of {c.people} contacted{rate(contacted(c, n), c.people) && ` (${rate(contacted(c, n), c.people)})`}</p>
+                  <Group title="Connection requests">
+                    <Figure label="Sent" value={n.sent_connections} />
                     <Figure label="Accepted" value={rate(n.accepted_connections, n.sent_connections) || '—'} note={`${n.accepted_connections} accepted`} />
-                    <Figure label="Replied" value={n.replies + n.inmail_replies} note={replyRate(n) && `${replyRate(n)} reply rate`} />
-                  </div>
+                    <Figure label="Replied" value={rate(n.replies, n.accepted_connections) || '—'} note={`${n.replies} of ${n.accepted_connections} accepted`} />
+                  </Group>
+                  <Group title="Open profile">
+                    <Figure label="Sent" value={n.sent_inmails} />
+                    <Figure label="Replied" value={rate(n.inmail_replies, n.sent_inmails) || '—'} note={`${n.inmail_replies} replied`} />
+                  </Group>
                 </div>
               );
             })}
@@ -220,7 +236,7 @@ export default function Aimfox({ onAdded }: { onAdded: () => void }) {
           {waiting.length > 0 && <div className={`${card} mb-4 text-sm`}><b>Not started ({waiting.length}):</b> <span className="text-slate-600">{waiting.map(c => `${c.name} (${c.people})`).join(', ')}</span></div>}
         </>
       )}
-      <p className="text-xs text-slate-500 mb-4">Contacted is invites plus InMails, up to the size of the list. Reply rate is all replies out of accepted connections plus InMails, so it can differ slightly from Aimfox.</p>
+      <p className="text-xs text-slate-500 mb-4">Open profile counts the InMails your campaigns send to open profiles. A reply is any answer, including a polite no or an auto-reply.</p>
 
       <div className={`${card} p-0`}>
         <div className="px-5 py-4 border-b border-line font-semibold">Latest accepts and replies ({leads.length})</div>

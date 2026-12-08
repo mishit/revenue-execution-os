@@ -89,6 +89,8 @@ export async function trend(key: string, campaignId: string, days: number) {
   return buckets.map(b => ({ time: b.timestamp, ...sum([b]) }));
 }
 
+// Only campaigns created from this day on feed the reminders. Older ones are for looking back at.
+const REMIND_FROM = Date.parse('2026-12-08T00:00:00+05:30');
 const WAITING = ['Accepted', 'Initial DM sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3'];
 const dayInIndia = (when: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(when);
 
@@ -112,7 +114,9 @@ const path = (url: unknown) => String(url || '').toLowerCase().replace(/^https?:
 export async function syncPeople() {
   const key = await getKey();
   if (!key) return { added: 0, replied: 0 };
-  const leads = await recentLeads(key);
+  const [recent, { campaigns: all }] = await Promise.all([recentLeads(key), aimfox<{ campaigns: Campaign[] }>(key, '/campaigns')]);
+  const wanted = new Set(all.filter(c => new Date(c.created_at || 0).getTime() >= REMIND_FROM).map(c => c.id));
+  const leads = recent.filter(l => wanted.has(l.campaign_id || ''));
   const events = new Map<string, Lead[]>();
   for (const lead of leads) if (/^\d{1,15}$/.test(lead.target_id || '')) events.set(lead.target_id!, [...events.get(lead.target_id!) || [], lead]);
   if (!events.size) return { added: 0, replied: 0 };
