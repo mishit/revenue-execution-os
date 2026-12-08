@@ -154,5 +154,5 @@ export function useStore<T extends Workspace>(empty: T) {
     setMode('locked');
   };
 
-  return { data, store, mode, unlock, lock };
+  return { data, store, mode, unlock, lock, refresh: sync };
 }

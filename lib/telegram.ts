@@ -174,12 +174,14 @@ export function weeklyText(everyone: Person[], money: Money[], now = new Date())
   const blocks = profiles.map(profile => {
     const mine = everyone.filter(p => p.profile === profile);
     const sent = (type: string) => mine.filter(p => (p.outreachType || CONNECTION) === type && inWeek(p.sentOn)).length;
+    // Aimfox's accepts and replies are reported there, not as part of your own sending.
+    const manual = mine.filter(p => p.source !== 'Aimfox');
     // Counted on the day it first happened.
-    const reached = (match: (status: string) => boolean) => mine.filter(p => inWeek(Object.entries(p.history || {}).filter(([status]) => match(status)).map(([, day]) => day).sort()[0])).length;
+    const reached = (match: (status: string) => boolean, list = mine) => list.filter(p => inWeek(Object.entries(p.history || {}).filter(([status]) => match(status)).map(([, day]) => day).sort()[0])).length;
     return [
       account(profile),
       `Sent: ${sent(CONNECTION)} connection requests, ${sent(OPEN_PROFILE)} open profile`,
-      `Accepted ${reached(s => s === 'Accepted')} · Replied ${reached(isReply)} · Calls ${reached(s => s === 'Call booked')} · Deals won ${reached(s => s === 'Closed deal')}`,
+      `Accepted ${reached(s => s === 'Accepted', manual)} · Replied ${reached(isReply, manual)} · Calls ${reached(s => s === 'Call booked')} · Deals won ${reached(s => s === 'Closed deal')}`,
     ].join('\n');
   });
   const paid = money.filter(m => m.kind === 'Payment received').map(m => ({ day: todayInIndia(new Date(m.id)), amount: m.amount }));
